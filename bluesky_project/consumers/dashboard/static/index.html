@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<!-- Étape A2.5 — page minimale du dashboard. Servie par api.py sur GET / ; elle ouvre le WebSocket /ws et affiche chaque événement.
+     Pas de framework, pas de build : React viendra en A3. -->
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Dashboard Bluesky × Kafka</title>
+<style>
+  body{margin:0;font:15px/1.5 system-ui,sans-serif;background:#0f172a;color:#e2e8f0}
+  header{display:flex;gap:24px;align-items:center;padding:14px 22px;background:#1e293b;border-bottom:1px solid #334155}
+  h1{font-size:1.1rem;margin:0}
+  #etat{font-weight:700}                       /* « connecté » en vert, « déconnecté » en rouge */
+  .ok{color:#4ade80} .ko{color:#f87171}
+  #compteur{font-variant-numeric:tabular-nums}
+  #liste{font:13px/1.6 ui-monospace,monospace;padding:10px 22px}
+  .ligne{display:grid;grid-template-columns:50px 90px 1fr;gap:12px;border-bottom:1px solid #1e293b}
+  .p{font-weight:700}                          /* la partition, colorée (couleur posée en JS) */
+  .o{color:#94a3b8}
+</style>
+</head>
+<body>
+<header>
+  <h1>🦋 Bluesky × Kafka — en direct</h1>
+  <span id="etat" class="ko">● déconnecté</span>
+  <span>reçus : <b id="compteur">0</b></span>
+</header>
+<div id="liste"></div>
+
+<script>
+  const MAX_LIGNES = 50;                         // on ne garde que les 50 dernières lignes : à ~400 évts/s, le DOM exploserait sinon
+  const COULEURS = ["#f97316", "#ec4899", "#0ea5e9", "#10b981", "#8b5cf6", "#eab308"];   // une couleur par partition (0 à 5)
+  const liste = document.getElementById("liste");
+  const etat = document.getElementById("etat");
+  const compteur = document.getElementById("compteur");
+  let recus = 0;
+
+  // location.host = "127.0.0.1:8000" : la page se connecte au serveur qui l'a servie (pas d'adresse en dur).
+  // C'est CETTE ligne qui déclenche connexion(ws) côté Python (GET /ws + Upgrade → 101).
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+
+  ws.onopen = () => { etat.textContent = "● connecté"; etat.className = "ok"; };
+  ws.onclose = () => { etat.textContent = "● déconnecté"; etat.className = "ko"; };   // ex. Ctrl+C sur uvicorn
+
+  // Appelée à chaque ws.send_text(texte) de diffuseur (api.py). e.data = le texte JSON fabriqué par lire_kafka.
+  ws.onmessage = (e) => {
+    const evt = JSON.parse(e.data);              // {"partition": 3, "offset": 2152, "event_type": "...", "event_time": "..."}
+    const div = document.createElement("div");
+    div.className = "ligne";
+    div.innerHTML = `<span class="p" style="color:${COULEURS[evt.partition]}">P${evt.partition}</span>`
+                  + `<span class="o">${evt.offset}</span><span></span>`;
+    div.lastChild.textContent = evt.event_type;  // textContent, pas innerHTML : une donnée externe n'est jamais interprétée comme du HTML
+    liste.prepend(div);                          // le plus récent en haut
+    if (liste.children.length > MAX_LIGNES) liste.lastChild.remove();
+    compteur.textContent = ++recus;
+  };
+</script>
+</body>
+</html>

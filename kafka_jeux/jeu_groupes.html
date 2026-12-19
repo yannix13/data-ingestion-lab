@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consumer group</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+<style>
+  .consumers { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+  .cons { border: 2.5px solid var(--ink); border-radius: 18px; padding: 10px 12px; background: #fff; box-shadow: var(--shadow-s); }
+  .cons.idle { border-style: dashed; box-shadow: none; background: #fffdf8; }
+  .cons.zombie { background: #ffe3ea; box-shadow: 4px 4px 0 var(--danger); }
+  .cons h4 { margin: 0 0 6px; display: flex; justify-content: space-between; align-items: center; }
+  .cons .acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .pchip { display: inline-block; padding: 2px 9px; margin: 2px; border-radius: 999px; border: 2px solid var(--ink); font-size: .8rem; font-weight: 600; color: #fff; }
+  .banner { padding: 10px 16px; border-radius: 14px; font-weight: 600; margin-bottom: 12px; }
+  .banner.reb { background: #fff0bf; border: 2px solid var(--ink); color: #6b4a00; }
+  .banner.zomb { background: #ffe3ea; border: 2px solid var(--ink); color: #c4164a; }
+  td.orph { color: var(--danger); font-weight: 600; }
+  svg.spark { width: 100%; height: 90px; display: block; }
+  .pred-grid select { min-width: 70px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="index.html">← Accueil QCM & jeux</a>
+  <header class="top">
+    <h1>Consumer group</h1>
+    <p>Le groupe <code>stockage</code> lit le topic <code>velib</code>. Le producer écrit en continu dans chaque partition ;
+       chaque consumer traite un nombre limité de messages par seconde. Ajoute, arrête proprement ou tue des consumers,
+       et regarde l'assignation, les rebalancings et le lag.</p>
+  </header>
+
+  <div class="panel">
+    <h3>⚙️ Réglages</h3>
+    <div class="row">
+      <label class="field">Partitions du topic
+        <select id="nbp"></select></label>
+      <label class="field">Stratégie d'assignation
+        <select id="strat"><option value="range">range</option><option value="roundrobin">roundrobin</option></select></label>
+      <label class="field">Producer : messages/s par partition <span id="rateV"></span>
+        <input type="range" id="rate" min="0" max="10" value="4"></label>
+      <label class="field">Capacité d'un consumer : messages/s <span id="capV"></span>
+        <input type="range" id="cap" min="1" max="20" value="10"></label>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn primary" id="add">➕ Ajouter un consumer</button>
+      <button class="btn" id="pause">⏸ Pause</button>
+      <button class="btn" id="reset">↺ Recommencer</button>
+    </div>
+    <p class="muted" style="font-size:.82rem;margin:10px 0 0">On ne peut qu'<b>augmenter</b> le nombre de partitions (comme dans Kafka).
+      Temps accéléré : 1 seconde simulée toutes les 0,5 s ; <code>session.timeout.ms</code> = 10 s simulées (45 s par défaut en vrai).</p>
+  </div>
+
+  <div class="panel">
+    <h3>👥 Groupe <code>stockage</code></h3>
+    <div id="banner"></div>
+    <div class="consumers" id="consumers"></div>
+  </div>
+
+  <div class="panel">
+    <h3>🖥️ <code>kafka-consumer-groups --describe --group stockage</code></h3>
+    <div class="scroll-x"><table class="t" id="describe"></table></div>
+  </div>
+
+  <div class="panel">
+    <div class="cols">
+      <div>
+        <h3>📈 Lag total <span class="big-num" id="lagTot" style="font-size:1.3rem"></span></h3>
+        <svg class="spark" id="spark" viewBox="0 0 300 90" preserveAspectRatio="none"></svg>
+      </div>
+      <div>
+        <h3>📜 Journal du groupe</h3>
+        <div class="log" id="log" style="max-height:170px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>🔮 Défi : prédis l'assignation</h3>
+    <div id="pred"></div>
+  </div>
+
+  <div class="panel">
+    <h3>🎯 Défis</h3>
+    <div id="defis"></div>
+  </div>
+
+  <div class="why">
+    <b>À retenir.</b> Dans un groupe, chaque partition est lue par <b>un seul</b> consumer : au-delà du nombre de partitions,
+    les consumers en trop restent inactifs. Un départ propre (<code>close()</code>) déclenche un rebalancing immédiat ;
+    un <code>kill -9</code> laisse ses partitions <b>orphelines</b> jusqu'à l'expiration de la session, et leur lag monte.
+    Pendant un rebalancing « eager » (range, roundrobin), <b>tout le groupe</b> s'arrête de consommer.
+    Le lag = LOG-END-OFFSET − CURRENT-OFFSET : il monte quand on produit plus vite qu'on ne consomme.
+  </div>
+</div>
+
+<script src="commun.js"></script>
+<script>
+const COULEURS = ["#3f5fe0", "#7a4bd6", "#109e6c", "#e07a10", "#0b93a8", "#d6334c", "#b98000", "#5f6982"];
+const REBAL_TICKS = 3, SESSION_TICKS = 10, MAX_C = 8;
+
+const defis = creerDefis("kj.groupes", [
+  { id: "inactif", texte: "Laisse un consumer **inactif** (plus de consumers que de partitions)." },
+  { id: "rattrapage", texte: "Fais monter le lag total au-dessus de 150, puis redescendre à 0." },
+  { id: "orphelin", texte: "Tue un consumer (`kill -9`) et observe ses partitions orphelines jusqu'au rebalancing." },
+  { id: "partition", texte: "Ajoute des partitions pendant que le groupe tourne." },
+  { id: "prediction", texte: "Réussis **3 prédictions** d'assignation d'affilée." },
+], $("defis"));
+
+// ---------- assignation (pour un seul topic) ----------
+// consumers triés par id (c1, c2…), partitions 0..P-1
+function assigner(strat, P, ids) {
+  const res = {}; ids.forEach(c => res[c] = []);
+  if (!ids.length) return res;
+  if (strat === "range") {
+    const n = Math.floor(P / ids.length), extra = P % ids.length;
+    let p = 0;
+    ids.forEach((c, i) => { const k = n + (i < extra ? 1 : 0); for (let j = 0; j < k; j++) res[c].push(p++); });
+  } else {
+    for (let p = 0; p < P; p++) res[ids[p % ids.length]].push(p);
+  }
+  return res;
+}
+const triIds = ids => ids.slice().sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+
+// ---------- simulation ----------
+let s, timer = null, enPause = false;
+function nouvellePartie() {
+  s = { parts: [], consumers: [], prochainId: 1, rebal: 0, hist: [], log: [], maxLag: 0, t: 0 };
+  majSelectPartitions(3);
+  ajouterPartitions(3);
+  ajouterConsumer(); ajouterConsumer();
+  demarrer();
+}
+function log(cls, t) { s.log.push(`<span class="${cls}">[${String(s.t).padStart(3, " ")} s] ${esc(t)}</span>`); if (s.log.length > 80) s.log.shift(); }
+
+function ajouterPartitions(total) {
+  while (s.parts.length < total) s.parts.push({ leo: 0, com: 0, owner: null });
+}
+function majSelectPartitions(min) {
+  const sel = $("nbp"); const cur = Math.max(min, s.parts.length || min);
+  sel.innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].filter(n => n >= cur).map(n => `<option ${n === cur ? "selected" : ""}>${n}</option>`).join("");
+}
+function vivants() { return s.consumers.filter(c => c.etat !== "zombie"); }
+
+// un rebalancing « eager » : tout le monde lâche tout, puis réassignation après quelques secondes
+function rebalancer(raison) {
+  s.rebal = REBAL_TICKS;
+  s.parts.forEach(p => p.owner = null);
+  // un consumer tué ne répond pas à l'appel du rebalancing : le groupe l'exclut
+  s.consumers.filter(c => c.etat === "zombie").forEach(c => log("l-warn", `${c.id} (mort) ne répond pas au rebalancing → exclu du groupe.`));
+  s.consumers = s.consumers.filter(c => c.etat !== "zombie");
+  s.consumers.forEach(c => c.parts = []);
+  log("l-warn", `Rebalancing (${raison}) : tous les consumers lâchent leurs partitions, consommation suspendue.`);
+}
+function finirRebalancing() {
+  const ids = triIds(vivants().map(c => c.id));
+  const a = assigner($("strat").value, s.parts.length, ids);
+  s.consumers.forEach(c => { if (c.etat !== "zombie") { c.parts = a[c.id]; c.parts.forEach(p => s.parts[p].owner = c.id); } });
+  log("l-ok", "Assignation : " + ids.map(id => `${id}→[${a[id].join(",")}]`).join("  "));
+  if (ids.some(id => a[id].length === 0)) defis.reussir("inactif");
+}
+
+function ajouterConsumer() {
+  if (s.consumers.length >= MAX_C) return;
+  const id = "c" + s.prochainId++;
+  s.consumers.push({ id, etat: "actif", parts: [] });
+  log("l-info", `${id} rejoint le groupe.`);
+  rebalancer(`${id} arrive`);
+}
+function arreter(id) {
+  s.consumers = s.consumers.filter(c => c.id !== id);
+  log("", `${id} : c.close() → il annonce son départ au groupe.`);
+  rebalancer(`${id} part proprement`);
+}
+function tuer(id) {
+  const c = s.consumers.find(c => c.id === id);
+  c.etat = "zombie"; c.mortDepuis = 0;
+  log("l-ko", `💥 kill -9 sur ${id} : le groupe ne le sait pas, ses partitions [${c.parts.join(",")}] ne sont plus lues.`);
+}
+
+function tick() {
+  s.t++;
+  const rate = Number($("rate").value), cap = Number($("cap").value);
+  s.parts.forEach(p => p.leo += rate);
+
+  // consumers tués : le groupe s'en rend compte à l'expiration de la session
+  s.consumers.filter(c => c.etat === "zombie").forEach(c => {
+    c.mortDepuis++;
+    if (c.parts.length) defis.reussir("orphelin");
+    if (c.mortDepuis >= SESSION_TICKS) {
+      s.consumers = s.consumers.filter(x => x !== c);
+      log("l-warn", `Session de ${c.id} expirée (plus de nouvelles depuis ${SESSION_TICKS} s) → exclu du groupe.`);
+      rebalancer(`${c.id} déclaré mort`);
+    }
+  });
+
+  if (s.rebal > 0) { s.rebal--; if (s.rebal === 0) finirRebalancing(); }
+  else {
+    vivants().forEach(c => {
+      if (!c.parts.length) return;
+      // capacité partagée entre ses partitions ; ce qui reste d'une partition rattrapée profite aux autres
+      let reste = cap;
+      const lags = c.parts.map(p => s.parts[p]);
+      for (let tour = 0; tour < 3 && reste > 0.001; tour++) {
+        const enRetard = lags.filter(p => p.leo - p.com > 0.001);
+        if (!enRetard.length) break;
+        const part = reste / enRetard.length;
+        enRetard.forEach(p => { const pris = Math.min(part, p.leo - p.com); p.com += pris; reste -= pris; });
+      }
+    });
+  }
+
+  const lag = lagTotal();
+  s.maxLag = Math.max(s.maxLag, lag);
+  if (s.maxLag > 150 && lag < 1) defis.reussir("rattrapage");
+  s.hist.push(lag); if (s.hist.length > 120) s.hist.shift();
+  rendre();
+}
+const lagTotal = () => s.parts.reduce((a, p) => a + (p.leo - p.com), 0);
+
+function demarrer() { clearInterval(timer); timer = setInterval(() => { if (!enPause) tick(); }, 500); rendre(); }
+
+// ---------- affichage ----------
+function rendre() {
+  const zombies = s.consumers.filter(c => c.etat === "zombie");
+  $("banner").innerHTML =
+    (s.rebal > 0 ? `<div class="banner reb">⏳ Rebalancing en cours (${s.rebal} s) : personne ne consomme.</div>` : "") +
+    zombies.map(z => `<div class="banner zomb">💀 ${z.id} est mort mais toujours membre pour le groupe : partitions [${z.parts.join(",")}] orphelines, expiration dans ${SESSION_TICKS - z.mortDepuis} s.</div>`).join("");
+
+  $("consumers").innerHTML = s.consumers.length ? s.consumers.map(c => `
+    <div class="cons ${c.etat === "zombie" ? "zombie" : !c.parts.length ? "idle" : ""}">
+      <h4>${c.id} <span class="badge ${c.etat === "zombie" ? "bad" : c.parts.length ? "good" : ""}">${c.etat === "zombie" ? "mort" : s.rebal ? "en attente" : c.parts.length ? "actif" : "inactif"}</span></h4>
+      <div>${c.parts.length ? c.parts.map(p => `<span class="pchip" style="background:${COULEURS[p % 8]}">P${p}</span>`).join("") : '<span class="muted" style="font-size:.85rem">aucune partition</span>'}</div>
+      ${c.etat !== "zombie" ? `<div class="acts"><button class="btn small" data-stop="${c.id}">⏹ close()</button><button class="btn small danger" data-kill="${c.id}">💥 kill -9</button></div>` : ""}
+    </div>`).join("") : `<p class="muted">Aucun consumer : le lag monte sur toutes les partitions.</p>`;
+  $("consumers").querySelectorAll("[data-stop]").forEach(b => b.onclick = () => { arreter(b.dataset.stop); rendre(); });
+  $("consumers").querySelectorAll("[data-kill]").forEach(b => b.onclick = () => { tuer(b.dataset.kill); rendre(); });
+  $("add").disabled = s.consumers.length >= MAX_C;
+
+  $("describe").innerHTML = `<tr><th>PARTITION</th><th class="num">CURRENT-OFFSET</th><th class="num">LOG-END-OFFSET</th><th class="num">LAG</th><th>CONSUMER-ID</th></tr>` +
+    s.parts.map((p, i) => {
+      const owner = s.consumers.find(c => c.parts.includes(i));
+      const orph = owner && owner.etat === "zombie";
+      return `<tr><td><span class="pchip" style="background:${COULEURS[i % 8]}">${i}</span></td><td class="num">${Math.floor(p.com)}</td><td class="num">${p.leo}</td>
+        <td class="num" style="${p.leo - p.com >= 20 ? "color:var(--danger);font-weight:700" : ""}">${Math.ceil(p.leo - p.com - 1e-9)}</td>
+        <td class="${orph ? "orph" : ""}">${owner ? owner.id + (orph ? " (mort)" : "") : "-"}</td></tr>`;
+    }).join("");
+
+  const lag = Math.ceil(lagTotal() - 1e-9);
+  $("lagTot").textContent = lag;
+  $("lagTot").style.color = lag > 50 ? "var(--danger)" : lag > 10 ? "var(--state)" : "var(--ok)";
+  const h = s.hist, max = Math.max(20, ...h);
+  const pts = h.map((v, i) => `${(i / Math.max(1, 119)) * 300},${88 - (v / max) * 84}`).join(" ");
+  $("spark").innerHTML = `<line x1="0" y1="88" x2="300" y2="88" stroke="#dde2ee"/>
+    <polyline points="${pts}" fill="none" stroke="#3f5fe0" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <text x="298" y="10" font-size="9" text-anchor="end" fill="#5f6982">échelle : ${Math.round(max)}</text>`;
+
+  $("log").innerHTML = s.log.join("\n"); $("log").scrollTop = $("log").scrollHeight;
+  $("rateV").textContent = $("rate").value; $("capV").textContent = $("cap").value;
+  $("pause").textContent = enPause ? "▶ Reprendre" : "⏸ Pause";
+}
+
+$("add").onclick = () => { ajouterConsumer(); rendre(); };
+$("pause").onclick = () => { enPause = !enPause; rendre(); };
+$("reset").onclick = () => { enPause = false; nouvellePartie(); };
+$("rate").oninput = rendre; $("cap").oninput = rendre;
+$("nbp").onchange = () => {
+  const n = Number($("nbp").value);
+  if (n > s.parts.length) {
+    log("l-info", `kafka-topics --alter --partitions ${n} : nouvelles partitions ${s.parts.length} à ${n - 1}.`);
+    ajouterPartitions(n); defis.reussir("partition"); rebalancer("nombre de partitions changé");
+  }
+  majSelectPartitions(n); rendre();
+};
+$("strat").onchange = () => { rebalancer("stratégie changée"); rendre(); };
+
+// ---------- défi de prédiction ----------
+let pred, serie = lire("kj.groupes.serie", 0);
+function nouvellePrediction() {
+  const P = 2 + Math.floor(Math.random() * 6), C = 1 + Math.floor(Math.random() * 5);
+  pred = { P, C, strat: Math.random() < .5 ? "range" : "roundrobin", ids: [...Array(C).keys()].map(i => "c" + (i + 1)) };
+  $("pred").innerHTML = `
+    <p style="margin:0 0 10px">Topic à <b>${P}</b> partitions, <b>${C}</b> consumer(s) (${pred.ids.join(", ")}), stratégie <b>${pred.strat}</b>.
+      Pour chaque partition, qui la lit ? <span class="muted">(série en cours : ${serie})</span></p>
+    <div class="row pred-grid">${[...Array(P).keys()].map(p => `
+      <label class="field">P${p}<select data-p="${p}"><option value="">?</option>${pred.ids.map(c => `<option>${c}</option>`).join("")}</select></label>`).join("")}
+    </div>
+    <div class="row" style="margin-top:12px"><button class="btn primary" id="predOk">Vérifier</button><button class="btn" id="predNew">Autre situation</button></div>
+    <div id="predRes" style="margin-top:12px"></div>`;
+  $("predOk").onclick = verifierPrediction;
+  $("predNew").onclick = nouvellePrediction;
+}
+function verifierPrediction() {
+  const a = assigner(pred.strat, pred.P, pred.ids), juste = {};
+  Object.entries(a).forEach(([c, ps]) => ps.forEach(p => juste[p] = c));
+  const rep = {}; $("pred").querySelectorAll("[data-p]").forEach(sel => rep[sel.dataset.p] = sel.value);
+  const ok = [...Array(pred.P).keys()].every(p => rep[p] === juste[p]);
+  serie = ok ? serie + 1 : 0; ecrire("kj.groupes.serie", serie);
+  if (serie >= 3) defis.reussir("prediction");
+  const inactifs = pred.ids.filter(c => !a[c].length);
+  $("predRes").innerHTML = `<div class="verdict-box ${ok ? "ok" : "ko"}"><b>${ok ? "✔ Juste !" : "✘ Raté."}</b> Bonne réponse : ${pred.ids.map(c => `${c} → [${a[c].join(", ")}]`).join(" · ")}
+    ${inactifs.length ? `<br>${inactifs.join(", ")} reste(nt) inactif(s) : plus de consumers que de partitions.` : ""}
+    <br><span class="muted">${pred.strat === "range"
+      ? `range : ${pred.P} / ${pred.C} = ${Math.floor(pred.P / pred.C)} reste ${pred.P % pred.C} → les ${pred.P % pred.C} premiers consumers prennent une partition de plus, en tranches contiguës.`
+      : "roundrobin : on distribue les partitions une par une, chacun son tour (P0→c1, P1→c2…)."}</span>
+    <br><span class="muted">Série : ${serie}</span></div>`;
+}
+
+nouvellePartie();
+nouvellePrediction();
+</script>
+</body>
+</html>

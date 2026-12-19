@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Partitionneur</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+<style>
+  .calc { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+  .algo { border: 2px solid var(--ink); border-radius: 16px; padding: 12px 16px; background: #fbf8ff; box-shadow: var(--shadow-s); }
+  .algo h4 { margin: 0 0 8px; font-size: .95rem; }
+  .algo .lignes { font-family: "Cascadia Code", Consolas, monospace; font-size: .8rem; line-height: 1.8; word-break: break-all; }
+  .algo .res { font-family: "Baloo 2", sans-serif; font-size: 2rem; font-weight: 800; color: var(--partition); }
+  .diff { margin-top: 12px; }
+  @media (max-width: 700px) { .calc { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="index.html">← Accueil QCM & jeux</a>
+  <header class="top">
+    <h1>Partitionneur</h1>
+    <p>C'est le <b>producer</b> (la bibliothèque client) qui choisit la partition : <code>hash(clé) % nombre_de_partitions</code>.
+       Ici, le calcul est le vrai : <b>murmur2</b> (client Java, et <code>partitioner: murmur2_random</code> en Python)
+       et <b>CRC32</b> (défaut de librdkafka, donc de confluent-kafka). Vérifié sur les valeurs de test du code de Kafka.</p>
+  </header>
+
+  <!-- 1. calculateur -->
+  <div class="panel">
+    <h3>🧮 1. Où va cette clé ?</h3>
+    <div class="row">
+      <label class="field">Clé du message<input type="text" id="cle" value="16107"></label>
+      <label class="field">Partitions<select id="np"></select></label>
+    </div>
+    <div class="calc" id="calc"></div>
+  </div>
+
+  <!-- 2. répartition d'un flux -->
+  <div class="panel">
+    <h3>📊 2. Répartition de 1 200 relevés Vélib'</h3>
+    <p class="muted" style="margin:0 0 10px;font-size:.9rem">60 stations, dont 45 à Paris : environ 75 % des relevés viennent de Paris.</p>
+    <div class="row">
+      <label class="field">Clé choisie
+        <select id="k">
+          <option value="station">station_id</option>
+          <option value="commune">commune</option>
+          <option value="event">event_id (unique par relevé)</option>
+          <option value="none">aucune clé</option>
+        </select></label>
+      <label class="field">Algorithme<select id="algo"><option value="murmur2">murmur2</option><option value="crc32">CRC32</option></select></label>
+      <label class="field">Partitions<select id="np2"></select></label>
+    </div>
+    <div class="cols" style="margin-top:14px">
+      <div><div class="bars" id="bars"></div></div>
+      <div id="bilan"></div>
+    </div>
+  </div>
+
+  <!-- 3. changer le nombre de partitions -->
+  <div class="panel">
+    <h3>🔀 3. Ajouter des partitions : qui déménage ?</h3>
+    <div class="row">
+      <label class="field">Avant<select id="pa"></select></label>
+      <label class="field">Après<select id="pb"></select></label>
+      <label class="field">Algorithme<select id="algo3"><option value="murmur2">murmur2</option><option value="crc32">CRC32</option></select></label>
+    </div>
+    <div id="move" style="margin-top:14px"></div>
+  </div>
+
+  <!-- 4. énigme -->
+  <div class="panel">
+    <h3>🧩 4. Énigme de clé</h3>
+    <div id="enigme"></div>
+  </div>
+
+  <div class="panel">
+    <h3>🎯 Défis</h3>
+    <div id="defis"></div>
+  </div>
+
+  <div class="why">
+    <b>À retenir.</b> Même clé + même algorithme + même nombre de partitions = même partition, donc l'ordre est garanti
+    <b>pour cette clé</b>. Une clé à peu de valeurs (ou très déséquilibrée) crée une <b>hot partition</b>. Une clé unique répartit bien
+    mais ne garantit plus aucun ordre entre messages liés. Ajouter des partitions change le diviseur : beaucoup de clés changent
+    de partition (l'ordre se casse pendant la transition). Et un producer Python par défaut (CRC32) et un producer Java (murmur2)
+    n'envoient pas la même clé au même endroit.
+  </div>
+</div>
+
+<script src="commun.js"></script>
+<script>
+// ---------- les deux fonctions de hachage ----------
+// murmur2 : traduction de org.apache.kafka.common.utils.Utils.murmur2 (entiers 32 bits signés)
+function murmur2(bytes) {
+  const m = 0x5bd1e995, len = bytes.length;
+  let h = (0x9747b28c ^ len) | 0;
+  for (let i = 0; i < (len >> 2); i++) {
+    const i4 = i * 4;
+    let k = bytes[i4] | (bytes[i4 + 1] << 8) | (bytes[i4 + 2] << 16) | (bytes[i4 + 3] << 24);
+    k = Math.imul(k, m); k ^= k >>> 24; k = Math.imul(k, m);
+    h = Math.imul(h, m); h ^= k;
+  }
+  const r = len % 4, t = len & ~3;
+  if (r >= 3) h ^= bytes[t + 2] << 16;
+  if (r >= 2) h ^= bytes[t + 1] << 8;
+  if (r >= 1) { h ^= bytes[t]; h = Math.imul(h, m); }
+  h ^= h >>> 13; h = Math.imul(h, m); h ^= h >>> 15;
+  return h | 0;
+}
+// CRC32 classique (celui de zlib), utilisé par le partitionneur par défaut de librdkafka
+const CRC_TABLE = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t.push(c >>> 0); } return t; })();
+function crc32(bytes) { let c = -1; for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ -1) >>> 0; }
+
+const enc = new TextEncoder();
+function partition(algo, cle, P) {
+  const b = enc.encode(cle);
+  return algo === "murmur2" ? (murmur2(b) & 0x7fffffff) % P : crc32(b) % P;
+}
+
+const defis = creerDefis("kj.partitions", [
+  { id: "piege", texte: "Trouve une clé qui tombe dans des partitions **différentes** en murmur2 et en CRC32." },
+  { id: "hot", texte: "Crée une **hot partition** (plus de 1,5 × la moyenne)." },
+  { id: "equilibre", texte: "Trouve un réglage où l'ordre par station est garanti **et** aucune partition n'est chaude." },
+  { id: "demenage", texte: "Mesure combien de stations déménagent en passant de 3 à 6 partitions." },
+  { id: "enigmes", texte: "Résous **3 énigmes** de clé." },
+], $("defis"));
+// les défis ne comptent qu'après une action de l'utilisateur (pas avec les valeurs par défaut au chargement)
+let pret = false;
+const reussir = id => { if (pret) defis.reussir(id); };
+
+function options(sel, de, a, val) { $(sel).innerHTML = [...Array(a - de + 1).keys()].map(i => i + de).map(n => `<option ${n === val ? "selected" : ""}>${n}</option>`).join(""); }
+options("np", 1, 12, 3); options("np2", 1, 12, 3); options("pa", 1, 12, 3); options("pb", 1, 12, 6);
+
+// ---------- 1. calculateur ----------
+function calculer() {
+  const cle = $("cle").value, P = Number($("np").value), b = enc.encode(cle);
+  if (!cle) { $("calc").innerHTML = `<p class="muted">Sans clé, il n'y a pas de hachage : le producer « colle » à une partition le temps d'un lot (sticky), puis en change.</p>`; return; }
+  const hex = [...b].map(x => x.toString(16).padStart(2, "0")).join(" ");
+  const h = murmur2(b), pos = h & 0x7fffffff, c = crc32(b);
+  const pm = pos % P, pc = c % P;
+  $("calc").innerHTML = `
+    <div class="algo"><h4>murmur2 · Java, ou <code>partitioner: murmur2_random</code></h4>
+      <div class="lignes">octets UTF-8 : ${hex}<br>murmur2 = ${h}<br>&amp; 0x7fffffff = ${pos}<br>${pos} % ${P} = <b>${pm}</b></div>
+      <div class="res">partition ${pm}</div></div>
+    <div class="algo"><h4>CRC32 · défaut de confluent-kafka (librdkafka)</h4>
+      <div class="lignes">octets UTF-8 : ${hex}<br>crc32 = ${c}<br>&nbsp;<br>${c} % ${P} = <b>${pc}</b></div>
+      <div class="res">partition ${pc}</div></div>
+    <div class="diff verdict-box ${pm === pc ? "ok" : "ko"}" style="grid-column:1/-1">${pm === pc
+      ? "Même partition avec les deux algorithmes… ici, par hasard. Essaie d'autres clés."
+      : `⚠ Piège : un producer Java mettrait <code>${esc(cle)}</code> en partition ${pm}, un producer Python par défaut en partition ${pc}. Les messages de cette clé seraient dans deux partitions → plus d'ordre garanti.`}</div>`;
+  if (pm !== pc && P > 1) reussir("piege");
+}
+
+// ---------- 2. jeu de données Vélib' (généré de façon reproductible) ----------
+function prng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const COMMUNES_HORS_PARIS = ["Boulogne-Billancourt", "Montreuil", "Saint-Denis", "Issy-les-Moulineaux", "Vincennes", "Levallois-Perret"];
+const DATA = (() => {
+  const rnd = prng(42), stations = [];
+  for (let i = 0; i < 60; i++) stations.push({ id: String(10000 + Math.floor(rnd() * 90000)), commune: i < 45 ? "Paris" : COMMUNES_HORS_PARIS[(i - 45) % 6] });
+  const releves = [];
+  for (let i = 0; i < 1200; i++) { const st = stations[Math.floor(rnd() * 60)]; releves.push({ st, eid: `evt-${st.id}-${i}` }); }
+  return { stations, releves };
+})();
+
+function repartition() {
+  const kind = $("k").value, algo = $("algo").value, P = Number($("np2").value);
+  const compte = Array(P).fill(0), rnd = prng(7);
+  let collee = Math.floor(rnd() * P), dansLot = 0;
+  DATA.releves.forEach(r => {
+    let p;
+    if (kind === "none") { if (dansLot >= 20) { collee = Math.floor(rnd() * P); dansLot = 0; } dansLot++; p = collee; }
+    else p = partition(algo, kind === "station" ? r.st.id : kind === "commune" ? r.st.commune : r.eid, P);
+    compte[p]++;
+  });
+  const moy = 1200 / P, max = Math.max(...compte), hot = compte.map(c => P > 1 && c > 1.5 * moy);
+  $("bars").innerHTML = compte.map((c, i) => `<div class="bar"><span>partition ${i}</span>
+    <div class="track"><div class="fill ${hot[i] ? "hot" : ""}" style="width:${(c / max) * 100}%"></div></div><b>${c}</b></div>`).join("");
+
+  const ordre = kind === "station" || kind === "commune";
+  const vides = compte.filter(c => c === 0).length, aHot = hot.some(Boolean);
+  $("bilan").innerHTML = `
+    <div class="verdict-box ${aHot ? "ko" : "ok"}"><b>${aHot ? "🔥 Hot partition" : "✔ Charge répartie"}</b> · la plus chargée a ${(max / moy).toFixed(2)} × la moyenne (${Math.round(moy)})
+      ${vides ? `<br>${vides} partition(s) vide(s) : leurs consumers ne feront rien.` : ""}</div>
+    <div class="verdict-box ${ordre ? "ok" : "ko"}" style="margin-top:10px"><b>${ordre ? "✔ Ordre par station garanti" : "✘ Ordre par station NON garanti"}</b><br>
+      <span style="font-size:.9rem">${{
+        station: "Tous les relevés d'une station ont la même clé, donc la même partition.",
+        commune: "Une station est dans une seule commune : ses relevés vont tous dans la même partition. Mais 75 % du trafic a la clé « Paris »…",
+        event: "Chaque relevé a sa propre clé : deux relevés de la même station peuvent être dans deux partitions, lues en parallèle.",
+        none: "Sans clé, le producer remplit un lot de ~20 messages dans une partition puis change (sticky) : une station se retrouve partout.",
+      }[kind]}</span></div>`;
+  if (aHot) reussir("hot");
+  if (ordre && !aHot && P > 1) reussir("equilibre");
+}
+
+// ---------- 3. déménagement ----------
+function demenagement() {
+  const a = Number($("pa").value), b = Number($("pb").value), algo = $("algo3").value;
+  const bouge = DATA.stations.filter(st => partition(algo, st.id, a) !== partition(algo, st.id, b));
+  const pct = Math.round(bouge.length / 60 * 100);
+  $("move").innerHTML = `
+    <div class="verdict-box ${pct ? "warn" : "ok"}"><span class="big-num">${bouge.length} / 60</span> stations (${pct} %) changent de partition en passant de ${a} à ${b}.
+      ${a === b ? "" : `<br><span style="font-size:.9rem">Leurs anciens relevés restent dans l'ancienne partition, les nouveaux vont dans la nouvelle :
+      pendant la transition, un consumer peut traiter un relevé récent avant un plus ancien de la même station.</span>`}</div>
+    ${bouge.length ? `<p class="muted" style="font-size:.85rem;margin:10px 0 0">Exemples : ${bouge.slice(0, 10).map(st => `<code>${st.id}</code> P${partition(algo, st.id, a)}→P${partition(algo, st.id, b)}`).join(" · ")}</p>` : ""}
+    ${a === 3 && b === 6 ? `<p class="muted" style="font-size:.85rem">Pourquoi ~50 % ? Une clé reste en place seulement si <code>h % 6</code> vaut 0, 1 ou 2, c'est-à-dire la même chose que <code>h % 3</code> : une chance sur deux.</p>` : ""}`;
+  if (a === 3 && b === 6) reussir("demenage");
+}
+
+// ---------- 4. énigme ----------
+let enigme, resolues = lire("kj.partitions.enigmes", 0);
+function nouvelleEnigme() {
+  const P = 3 + Math.floor(Math.random() * 3);
+  let pm = Math.floor(Math.random() * P), pc = Math.floor(Math.random() * P);
+  if (pm === pc) pc = (pc + 1) % P;
+  enigme = { P, pm, pc, essais: 0 };
+  $("enigme").innerHTML = `
+    <p style="margin:0 0 10px">Avec <b>${P}</b> partitions, trouve une clé qui tombe en <b>partition ${pm} avec murmur2</b> et en <b>partition ${pc} avec CRC32</b>.
+      <span class="muted">(énigmes résolues : ${resolues})</span></p>
+    <div class="row"><label class="field">Ta clé<input type="text" id="eCle" placeholder="ex. user-42"></label>
+      <button class="btn primary" id="eOk">Tester</button><button class="btn" id="eNew">Autre énigme</button></div>
+    <div id="eRes" style="margin-top:10px"></div>`;
+  $("eOk").onclick = testerEnigme; $("eNew").onclick = nouvelleEnigme;
+  $("eCle").onkeydown = e => { if (e.key === "Enter") testerEnigme(); };
+}
+function testerEnigme() {
+  const cle = $("eCle").value; if (!cle) return;
+  enigme.essais++;
+  const m = partition("murmur2", cle, enigme.P), c = partition("crc32", cle, enigme.P);
+  const ok = m === enigme.pm && c === enigme.pc;
+  $("eRes").innerHTML = `<div class="verdict-box ${ok ? "ok" : ""}"><code>${esc(cle)}</code> → murmur2 : P${m} ${m === enigme.pm ? "✔" : "✘"} · CRC32 : P${c} ${c === enigme.pc ? "✔" : "✘"}
+    ${ok ? `<br><b>Trouvé en ${enigme.essais} essai(s) !</b> Impossible de deviner : un bon hachage disperse les clés au hasard, d'où la méthode « essayer ».` : ""}</div>`;
+  if (ok) { resolues++; ecrire("kj.partitions.enigmes", resolues); if (resolues >= 3) reussir("enigmes"); }
+}
+
+$("cle").oninput = calculer; $("np").onchange = calculer;
+["k", "algo", "np2"].forEach(id => $(id).onchange = repartition);
+["pa", "pb", "algo3"].forEach(id => $(id).onchange = demenagement);
+calculer(); repartition(); demenagement(); nouvelleEnigme();
+pret = true;
+</script>
+</body>
+</html>

@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notions · Bluesky × Kafka</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+
+<!-- ===================== NAVBAR ===================== -->
+<nav class="nav">
+  <a class="brand" href="api-exploration.html"><span>Bluesky × Kafka</span></a>
+  <div class="dropdown" id="dd">
+    <button class="dd-btn" onclick="document.getElementById('dd').classList.toggle('open')">Pages ▾</button>
+    <div class="dd-menu">
+      <a href="architecture.html" style="--c:var(--green)"><i></i>Architecture animée</a>
+      <a href="cheminement.html" style="--c:var(--teal)"><i></i>Cheminement</a>
+      <a href="api-exploration.html" style="--c:var(--sky)"><i></i>M0 — API exploration</a>
+      <a href="m1-producer.html" style="--c:var(--violet)"><i></i>M1 — Faire entrer Bluesky dans Kafka</a>
+      <a href="dashboard-api.html" style="--c:var(--pink)"><i></i>A2 — Backend du dashboard (api.py)</a>
+      <a href="m2-stockage.html" style="--c:#6366f1"><i></i>M2 — Stocker sans perte ni doublon</a>
+      <a href="m3-lag.html" style="--c:var(--red)"><i></i>M3 — Le lag et plusieurs consumers</a>
+      <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
+      <a href="notions.html" class="actif" style="--c:var(--orange)"><i></i>Notions</a>
+    </div>
+  </div>
+</nav>
+
+<main class="page">
+  <h1>Notions</h1>
+  <p class="sous-titre">Les notions vues en chemin, hors milestones : ce qu'elles veulent dire, et où on les croise dans le projet.</p>
+
+  <!-- ===================== 1. PUSH / PULL / ÉVÉNEMENTIEL ===================== -->
+  <h2><span class="num" style="--c:var(--sky)">1</span>Push, pull, événementiel : deux niveaux différents</h2>
+  <table>
+    <tr><th>Niveau</th><th>Question posée</th><th>Réponses</th></tr>
+    <tr><td><b>Échange</b> entre deux systèmes</td><td>qui envoie, qui demande ?</td><td><b>push</b> (la source envoie : WebSocket, webhook) · <b>pull</b> (on demande : fetch régulier d'une API)</td></tr>
+    <tr><td><b>Architecture</b></td><td>en direct, ou via un intermédiaire qui stocke ?</td><td>direct (point à point) · <b>événementiel</b> (un broker au milieu)</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--orange)"><b>Pour le QCM :</b> le cours range les trois côte à côte comme « patterns d'ingestion » (pull, push, événementiel).
+    La distinction en deux niveaux sert à comprendre, pas à répondre autrement que le cours.</div>
+
+  <h3>Une étiquette par liaison</h3>
+  <div class="flux">
+    <div class="bloc" style="--c:var(--sky)"><span class="role">Source</span>Jetstream</div>
+    <div class="fleche">liaison 1<br><b>push</b></div>
+    <div class="bloc" style="--c:var(--violet)"><span class="role">Producer</span>producer.py</div>
+    <div class="fleche">liaison 2<br><b>événementiel</b></div>
+    <div class="bloc" style="--c:var(--green)"><span class="role">Broker</span>Kafka</div>
+    <div class="fleche">pull<br>(poll)</div>
+    <div class="bloc" style="--c:var(--pink)"><span class="role">Consumers</span>g_stockage…</div>
+  </div>
+  <table>
+    <tr><th>Cas</th><th>Liaison 1 (source → producer)</th><th>Liaison 2 (producer → broker → consumer)</th></tr>
+    <tr><td>Notre projet Bluesky</td><td>push (WebSocket)</td><td>événementiel</td></tr>
+    <tr><td>API météo appelée toutes les 10 min, puis <code>produce()</code></td><td>pull</td><td>événementiel</td></tr>
+    <tr><td>Notre propre application (commande créée)</td><td>pas de liaison 1 : <code>produce()</code> direct</td><td>événementiel</td></tr>
+  </table>
+  <p class="note">On ne peut pas avoir de l'événementiel « direct » depuis une API externe : il y a toujours un push ou un pull avant le broker.</p>
+
+  <h3>Et batch / streaming ?</h3>
+  <p>Un <b>autre axe</b> : <b>quand la donnée est traitée</b>. Au sens du cours, une seule étiquette, pour le traitement (côté consumer).</p>
+  <table>
+    <tr><th></th><th>Exemple chez nous</th><th>Délai</th></tr>
+    <tr><td><b>Streaming</b></td><td><code>poll()</code> : chaque message traité dès qu'il arrive</td><td>ms à s</td></tr>
+    <tr><td><b>Micro-batch</b></td><td><code>consume(500)</code> + <code>executemany</code> (M5)</td><td>secondes</td></tr>
+    <tr><td><b>Batch</b></td><td>un job Airflow qui traite le topic une fois par nuit</td><td>heures</td></tr>
+  </table>
+  <p class="note">Techniquement on regroupe à chaque liaison (fetch toutes les 10 min, <code>linger.ms</code> du producer, <code>consume(500)</code>) sans que ça change l'étiquette.
+    Mais une liaison lente en amont limite tout : fetch toutes les 10 min → le consumer reçoit des vagues de 10 min.</p>
+
+  <!-- ===================== 2. EVENT-DRIVEN ===================== -->
+  <h2><span class="num" style="--c:var(--green)">2</span>L'architecture événementielle (event-driven)</h2>
+  <p>Des producers publient des <b>événements</b> (des faits qui se sont produits), un <b>broker</b> les stocke, des consumers découplés s'y abonnent.
+    Le broker en est la pièce centrale.</p>
+  <div class="grille g2">
+    <div class="carte" style="--c:var(--green)"><b>Ce que le broker apporte</b>
+      <table>
+        <tr><td>1. Découplage</td><td>le producer ne connaît pas ses lecteurs (notre producer ignore que <code>g_stats</code> existe)</td></tr>
+        <tr><td>2. Lecteurs multiples</td><td>on ajoute un consumer sans toucher à la source : N+M liaisons au lieu de N×M</td></tr>
+        <tr><td>3. La donnée attend</td><td>un consumer éteint retrouve ses messages au réveil ; un webhook vers un récepteur en panne = message perdu ou à renvoyer par la source</td></tr>
+      </table></div>
+    <div class="carte" style="--c:var(--violet)"><b>Ce n'est pas « pull sur broker »</b>
+      <table>
+        <tr><th>Broker</th><th>Le consumer reçoit par…</th><th>Événementiel ?</th></tr>
+        <tr><td>Kafka</td><td><b>pull</b> (<code>poll</code>)</td><td>oui</td></tr>
+        <tr><td>RabbitMQ</td><td><b>push</b> (le broker envoie)</td><td>oui</td></tr>
+      </table>
+      Mécanisme inversé, même architecture : ce qui compte, c'est le broker au milieu.</div>
+  </div>
+  <div class="alerte" style="--c:var(--sky)"><b>Fait, pas ordre :</b> on publie « alice a liké tel post » (<code>like.create</code>), pas « mets à jour le compteur ».
+    Chaque consumer décide lui-même comment réagir.</div>
+
+  <!-- ===================== 3. RABBITMQ VS KAFKA ===================== -->
+  <h2><span class="num" style="--c:var(--pink)">3</span>RabbitMQ vs Kafka : file de tâches vs journal</h2>
+  <div class="grille g2">
+    <div class="carte" style="--c:var(--orange)"><b>RabbitMQ (file de tâches)</b>
+      <ul>
+        <li>Le consumer prend le message, le traite, renvoie un <b>ack</b> → le message est <b>supprimé</b>.</li>
+        <li>3 consumers sur une queue : <b>chaque message va à un seul</b> (ils se partagent le travail).</li>
+        <li>3 applis qui veulent tout : <b>3 queues</b> + un <i>exchange</i> qui copie.</li>
+        <li>Pas de relecture après suppression.</li>
+      </ul></div>
+    <div class="carte" style="--c:var(--green)"><b>Kafka (journal)</b>
+      <ul>
+        <li>Le message est <b>ajouté à la fin</b> et reste jusqu'à la fin de la rétention, lu ou non.</li>
+        <li>Chaque consumer group a <b>son propre offset</b> : lire ne supprime rien.</li>
+        <li>Un nouveau groupe : rien à configurer côté broker.</li>
+        <li>Relecture possible (<code>--reset-offsets --to-earliest</code>).</li>
+      </ul></div>
+  </div>
+  <table>
+    <tr><th>Besoin</th><th>Outil</th></tr>
+    <tr><td>distribuer des tâches, chacune faite une seule fois (envoyer un mail, redimensionner une image) ; c'est ce que fait Celery</td><td>RabbitMQ</td></tr>
+    <tr><td>un flux d'événements lu par plusieurs applis, avec relecture</td><td>Kafka</td></tr>
+  </table>
+  <p class="note">Si on remplaçait Kafka par une seule queue RabbitMQ partagée par <code>g_stockage</code> et <code>g_stats</code> : chaque post serait soit stocké, soit compté, jamais les deux.</p>
+
+  <!-- ===================== 4. GROUPES ET PARTITIONS ===================== -->
+  <h2><span class="num" style="--c:var(--orange)">4</span>Consumer groups et partitions</h2>
+  <div class="grille g2">
+    <div class="carte" style="--c:var(--green)"><b>Nombre de groupes : pas de limite fixe</b><br>
+      Chaque groupe lit <b>toutes</b> les partitions, de son côté. Limites seulement matérielles (réseau, disque) ;
+      offsets stockés dans le topic interne <code>__consumer_offsets</code>.</div>
+    <div class="carte" style="--c:var(--red)"><b>Dans un groupe : consumers actifs ≤ partitions</b><br>
+      Une partition = un seul consumer du groupe. Avec 6 partitions, un 7e consumer reste <b>inactif</b> (il prend le relais au rebalancing si un autre tombe).</div>
+  </div>
+  <pre class="json">Topic à 6 partitions (P0…P5), trois groupes indépendants :
+g_stockage : 6 consumers  → un par partition
+g_stats    : 1 consumer   → lit les 6
+g_alertes  : 2 consumers  → P0-P2 / P3-P5</pre>
+  <div class="alerte" style="--c:var(--red)"><b>Changer le nombre de partitions :</b> réduire est impossible ; augmenter est possible, mais la partition vaut
+    <code>hash(clé) % nombre</code> → une clé peut changer de partition → <b>ordre par clé cassé</b> à la bascule. On choisit à la création, un peu large.</div>
+
+  <!-- ===================== 5. DEBEZIUM / CDC ===================== -->
+  <h2><span class="num" style="--c:var(--violet)">5</span>Debezium et le CDC (quand la source est une base de données)</h2>
+  <div class="grille g2">
+    <div class="carte" style="--c:var(--sky)"><b>Connecteur vs producer</b>
+      <table>
+        <tr><td><b>Connecteur</b> (terme du cours)</td><td>le code qui <b>extrait</b> d'une source (API, base, fichiers)</td></tr>
+        <tr><td><b>Producer</b> (terme Kafka)</td><td>le code qui <b>écrit</b> dans Kafka</td></tr>
+      </table>
+      Notre <code>producer.py</code> est les deux : un connecteur Jetstream qui produit dans Kafka. Debezium = un connecteur tout fait pour les bases.</div>
+    <div class="carte" style="--c:var(--orange)"><b>Pourquoi pas un script Python qui fait des SELECT ?</b>
+      <table>
+        <tr><th></th><th>Polling (SELECT régulier)</th><th>CDC (Debezium)</th></tr>
+        <tr><td>Lit</td><td>les tables</td><td>le <b>journal</b> de la base (WAL Postgres, binlog MySQL)</td></tr>
+        <tr><td>DELETE</td><td><b>invisible</b> (la ligne n'est plus là)</td><td>vu</td></tr>
+        <tr><td>2 modifs entre 2 SELECT</td><td>seule la dernière est vue</td><td>les deux vues</td></tr>
+        <tr><td>Charge sur la base</td><td>requêtes répétées</td><td>lecture du journal</td></tr>
+      </table></div>
+  </div>
+  <pre class="json">{ "op": "u",                                  ← c = create, u = update, d = delete
+  "before": { "id": 42, "statut": "en_attente" },
+  "after":  { "id": 42, "statut": "payée" } }</pre>
+  <p class="note">Au démarrage, Debezium fait un <b>snapshot</b> (copie de l'état actuel) puis suit le journal : c'est la réponse au problème de l'« état de départ »
+    (page API exploration, section 7). Lien avec le <b>pattern outbox</b> : on écrit l'événement dans une table de la base, Debezium le publie dans Kafka. Séance 3 du cours.</p>
+
+  <!-- ===================== 6. RÉPLICATION ===================== -->
+  <h2><span class="num" style="--c:var(--teal)">6</span>Réplication : leader, LEO, high watermark, ISR</h2>
+  <p>Chez nous il n'y a qu'<b>un broker</b> : tout ce qui suit est confondu en une seule valeur. Ça devient visible avec plusieurs brokers
+    (labo bonus « 3 brokers »). Exemple : 3 brokers, un topic créé avec <code>--replication-factor 3</code>, on regarde <b>une</b> partition, P0.</p>
+
+  <h3>6a. Une partition, trois copies</h3>
+  <pre class="json">broker 2 (leader)   P0 : [0][1][2] … [99]
+broker 3 (follower) P0 : [0][1][2] … [99]
+broker 1 (follower) P0 : [0][1][2] … [99]
+
+describe →  Partition: 0  Leader: 2  Replicas: 2,3,1  Isr: 2,3,1</pre>
+  <table>
+    <tr><th>Rôle</th><th>Qui</th><th>Ce qu'il fait</th></tr>
+    <tr><td><b>leader</b></td><td>un seul broker (ici le 2)</td><td>le <b>seul</b> qui reçoit les écritures du producer et chez qui les consumers lisent</td></tr>
+    <tr><td><b>follower</b></td><td>les autres (3 et 1)</td><td>ne reçoivent rien du producer : ils <b>recopient</b> le leader en lui envoyant des requêtes de lecture (<i>fetch</i>), comme un consumer</td></tr>
+  </table>
+  <p class="note">Si le broker 2 tombe, une copie complète existe encore sur 3 et 1 : Kafka en fait le nouveau leader.</p>
+
+  <h3>6b. LEO et high watermark</h3>
+  <p>Le leader vient d'écrire le message 4 ; les followers ne l'ont pas encore recopié (quelques millisecondes) :</p>
+  <pre class="json">broker 2 (leader) : [0][1][2][3][4]   LEO 5
+broker 3          : [0][1][2][3]      LEO 4
+broker 1          : [0][1][2][3]      LEO 4
+                    └ tous ont 0 à 3 ┘  → high watermark = 4</pre>
+  <table>
+    <tr><th>Repère</th><th>Combien</th><th>Ce que c'est</th></tr>
+    <tr><td><b>LEO</b> (<i>Log End Offset</i>)</td><td>un <b>par copie</b> de partition</td><td>la prochaine place libre <b>dans le fichier de ce broker</b></td></tr>
+    <tr><td><b>high watermark</b></td><td>un <b>par partition</b></td><td>la prochaine place libre <b>dans toutes les copies de l'ISR</b> = le plus petit LEO de l'ISR. Les consumers lisent seulement en dessous</td></tr>
+    <tr><td><b>low watermark</b></td><td>un par partition</td><td>le plus vieux message encore présent (monte avec la rétention)</td></tr>
+  </table>
+  <p class="note">Le leader connaît le LEO de chaque follower grâce à leurs fetch (« donne-moi à partir de 4 » = j'ai jusqu'au 3).
+    <code>kafka-get-offsets</code> affiche le high (<code>--time -1</code>, défaut) ou le low (<code>--time -2</code>). Un consumer arrivé au high attend, comme s'il n'y avait pas encore de nouveau message.</p>
+
+  <h3>6c. Pourquoi on ne lit pas au-dessus du high : le message fantôme</h3>
+  <p>Scénario <b>imaginaire</b> où un consumer pourrait lire le message 4, présent seulement sur le leader :</p>
+  <table>
+    <tr><th>Moment</th><th>Dans la partition</th><th>Le consumer</th><th>Sa position</th></tr>
+    <tr><td>1</td><td>broker 2 : <code>[0]…[3][4 = like d'alice]</code></td><td>lit le 4, l'écrit en base</td><td>5</td></tr>
+    <tr><td>2</td><td>le broker 2 tombe ; le broker 3 devient leader : <code>[0]…[3]</code></td><td>ne sait rien</td><td>5</td></tr>
+    <tr><td>3</td><td>nouveau message : <code>[4 = post de bob]</code></td><td>demande « à partir de 5 » : rien, il attend</td><td>5</td></tr>
+    <tr><td>4</td><td><code>[4 = post de bob][5 = follow]</code></td><td>lit le 5</td><td>6</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--red)"><b>👻 Aucune erreur, deux problèmes silencieux :</b> le like d'alice est en base mais n'existe plus dans Kafka (<b>fantôme</b>) ;
+    le post de bob n'est jamais lu (<b>perdu</b>). L'<code>event_id</code> ne détecte ni l'un ni l'autre : il ne repère que les doublons.
+    Le high watermark rend ce scénario impossible : un message lu est forcément sur toutes les copies de l'ISR, donc il survit à la panne du leader (<b>durabilité</b>).</div>
+
+  <h3>6d. ISR (<i>In-Sync Replicas</i>) : pourquoi seulement les copies à jour</h3>
+  <p>ISR = la liste des copies considérées <b>à jour</b>, leader compris : elles suivent le leader avec moins de 30 s de retard (<code>replica.lag.time.max.ms</code>).</p>
+  <pre class="json">10:00:00  le broker 1 tombe, sa copie reste à [0][1][2][3]     Isr: 2,3,1   high bloqué à 4
+10:00:30  le leader le retire de l'ISR                          Isr: 2,3     high repart (min des LEO de 2 et 3)
+plus tard le broker 1 redémarre, recopie ce qu'il a manqué      Isr: 2,3,1</pre>
+  <p class="note">Si on comptait toutes les copies, une seule machine en panne bloquerait la lecture de la partition pour toujours.
+    Prix : pendant ces 30 s, les consumers de la partition attendent.</p>
+
+  <h3>6e. Le revers : <code>min.insync.replicas</code></h3>
+  <p>Si les deux followers sortent de l'ISR, il ne reste que le leader : retour au cas d'une seule copie, sans sécurité.
+    Avec <code>min.insync.replicas=2</code> et <code>acks=all</code>, le leader <b>refuse les écritures</b> quand l'ISR compte moins de 2 copies :
+    le producer reçoit une erreur (dans <code>on_delivery</code>) plutôt que d'écrire un message en un seul exemplaire.</p>
+
+  <h3>6f. Qui protège quoi</h3>
+  <table>
+    <tr><th>Problème</th><th>Qui protège</th></tr>
+    <tr><td>un renvoi automatique écrit deux fois (réponse perdue)</td><td><code>enable.idempotence</code> (broker : producerId + numéro de séquence)</td></tr>
+    <tr><td>un même événement produit deux fois (redémarrage, rejeu)</td><td><code>event_id</code> (consumer, <code>ON CONFLICT DO NOTHING</code>)</td></tr>
+    <tr><td>lire un message qui disparaîtra ensuite</td><td>high watermark (broker)</td></tr>
+    <tr><td>écrire un message qui n'existe qu'en un exemplaire</td><td><code>min.insync.replicas</code> + <code>acks=all</code></td></tr>
+    <tr><td>le consumer crashe entre l'écriture en base et le commit</td><td>commit <b>après</b> l'écriture + <code>event_id</code> unique (section 7)</td></tr>
+  </table>
+
+  <!-- ===================== 7. COMMIT AVANT / APRÈS ===================== -->
+  <h2><span class="num" style="--c:var(--pink)">7</span>Commit avant ou après l'écriture : at-most-once vs at-least-once</h2>
+  <p>Le <b>commit</b> = le consumer fait enregistrer par Kafka, pour son groupe et pour chaque partition, le <b>prochain offset à lire</b>
+    (topic interne <code>__consumer_offsets</code>). Au redémarrage, il reprend là. La question : commiter <b>avant</b> ou <b>après</b> avoir écrit le message en base ?
+    On regarde ce qui se passe si le consumer <b>crashe entre les deux</b>.</p>
+
+  <h3>7a. Commit avant l'écriture → at-most-once (au plus une fois)</h3>
+  <table>
+    <tr><th>Moment</th><th>Consumer</th><th>Offset commité</th><th>En base</th></tr>
+    <tr><td>1</td><td>lit le message 2158, <b>commit</b></td><td>2159</td><td>—</td></tr>
+    <tr><td>2</td><td><b>crash</b> avant l'écriture</td><td>2159</td><td>—</td></tr>
+    <tr><td>3</td><td>redémarre : Kafka dit « reprends à 2159 »</td><td>2159</td><td>2158 absent</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--red)"><b>Message perdu, sans aucune erreur.</b> Kafka croit qu'il a été traité, la base ne l'a jamais reçu. Rien ne permet de le rattraper.</div>
+
+  <h3>7b. Commit après l'écriture → at-least-once (au moins une fois)</h3>
+  <table>
+    <tr><th>Moment</th><th>Consumer</th><th>Offset commité</th><th>En base</th></tr>
+    <tr><td>1</td><td>lit le message 2158, l'<b>écrit en base</b></td><td>2158</td><td>2158 ✔</td></tr>
+    <tr><td>2</td><td><b>crash</b> avant le commit</td><td>2158</td><td>2158 ✔</td></tr>
+    <tr><td>3</td><td>redémarre : Kafka dit « reprends à 2158 » → le relit, le réécrit</td><td>2159</td><td>2158 <b>en double</b> ?</td></tr>
+  </table>
+  <p>Rien n'est perdu, mais le message est traité <b>deux fois</b>. D'où l'<code>event_id</code> en clé unique : la 2e écriture est ignorée.</p>
+  <pre class="json">CREATE TABLE evenements (event_id TEXT PRIMARY KEY, ...);
+INSERT OR IGNORE INTO evenements ...;   -- le 2e passage ne fait rien</pre>
+
+  <h3>7c. Le bilan</h3>
+  <table>
+    <tr><th>Ordre</th><th>Si crash entre les deux</th><th>Garantie</th><th>Protection</th></tr>
+    <tr><td>commit → écriture</td><td>message <b>perdu</b></td><td><b>at-most-once</b> (au plus une fois)</td><td>aucune</td></tr>
+    <tr><td>écriture → commit</td><td>message <b>relu</b> (doublon)</td><td><b>at-least-once</b> (au moins une fois)</td><td><code>event_id</code> unique → ignoré</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--green)"><b>At-least-once côté Kafka + écriture qui ignore les doublons = chaque événement exactement une fois en base.</b>
+    C'est le choix de M2 (<code>consumer.py</code> → SQLite). On le vérifiera en tuant le consumer volontairement entre l'écriture et le commit.</div>
+  <p>Pour un stockage, perdre est pire que doublonner : un doublon se corrige, une perte non. D'où « écriture → commit ».</p>
+
+  <h3>7d. Où reprend le consumer au redémarrage ?</h3>
+  <table>
+    <tr><th>Situation du groupe</th><th>Où il reprend</th></tr>
+    <tr><td><b>aucun commit</b> jamais fait (1er lancement, ou dashboard qui ne commit jamais)</td>
+      <td>la règle de secours <code>auto.offset.reset</code> :<br><code>earliest</code> → le plus vieux message <b>encore présent</b> (low watermark, pas forcément 0 : rétention 24 h)<br><code>latest</code> → la fin (seulement les nouveaux)</td></tr>
+    <tr><td><b>au moins un commit</b> enregistré</td><td>le <b>dernier offset commité</b>, partition par partition. <code>auto.offset.reset</code> n'est plus jamais utilisé.</td></tr>
+  </table>
+  <pre class="json">1er lancement : aucun offset pour g_stockage → earliest → lit depuis le low watermark → écrit, commit, écrit, commit…
+P3 14999      : écrit ✔ → commit « prochain = 15000 » ✔
+P3 15000      : écrit ✔ → 💥 crash avant le commit         (Kafka garde « prochain = 15000 »)
+redémarrage   : reprend à 15000 (PAS au low watermark) → 15000 relu, réécrit → doublon → INSERT OR IGNORE l'ignore</pre>
+  <div class="alerte" style="--c:var(--sky)"><b>Un groupe ne se déclare nulle part.</b> Il existe dès qu'un consumer se connecte avec ce <code>group.id</code>
+    (<code>"group.id": "g_stockage"</code> dans <code>consumer.py</code>). Voir les groupes connus :
+    <code>docker exec bluesky-kafka kafka-consumer-groups --bootstrap-server localhost:9092 --list</code></div>
+  <p class="note">Le dashboard (étape A1) ne commit jamais : il n'écrit rien, perdre de l'affichage ne coûte rien. Le problème ne se pose que quand le consumer <b>stocke</b>.</p>
+  <h3>7e. Ce que le broker sait des consumers : <code>__consumer_offsets</code> et le lag</h3>
+  <p>Le broker ne regarde pas ce que lit un consumer. Il ne connaît que ce qu'on lui <b>commite</b> : « groupe <code>g_stockage</code>, P3, prochain = 14 998 ».
+    Il le range dans un topic interne caché, <code>__consumer_offsets</code>. Un groupe qui ne commite jamais (<code>dashboard</code>) disparaît du <code>--list</code> dès qu'il est arrêté.</p>
+  <pre class="json">$ docker exec bluesky-kafka kafka-consumer-groups --bootstrap-server localhost:9092 --describe --group g_stockage
+PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG       (relevé pendant le 1er passage, 17/12)
+0          13583           16173           2590
+1          13910           13910           0
+3          12562           14998           2436</pre>
+  <table>
+    <tr><th>Colonne</th><th>Ce que c'est</th><th>Où le broker la prend</th></tr>
+    <tr><td>CURRENT-OFFSET</td><td>dernier commit du groupe (= prochain à lire)</td><td><code>__consumer_offsets</code></td></tr>
+    <tr><td>LOG-END-OFFSET</td><td>offset que recevra le prochain message écrit (= high watermark avec 1 broker ; avec plusieurs, le high peut être en retard le temps des copies, voir §6)</td><td>la partition</td></tr>
+    <tr><td>LAG</td><td>LOG-END − CURRENT = ce qui reste à lire</td><td>calculé par la commande</td></tr>
+  </table>
+
+  <h3>7f. Le troisième mode : <code>enable.auto.commit=True</code></h3>
+  <p>La librairie note chaque message que <code>poll()</code> te donne, et un thread caché commite ce qu'elle a noté <b>toutes les 5 s</b>, que l'écriture soit faite ou non.</p>
+  <table>
+    <tr><th>Le minuteur tombe…</th><th>puis <code>kill -9</code></th><th>Résultat</th></tr>
+    <tr><td>pendant l'écriture d'un message (déjà noté)</td><td>commité mais pas écrit</td><td><b>perte</b></td></tr>
+    <tr><td>4 s après le dernier commit</td><td>des centaines écrites, pas commitées</td><td><b>doublons</b></td></tr>
+  </table>
+  <p class="note">Aucune garantie : pertes <b>et</b> doublons selon l'instant du crash. Et <code>asynchronous=True</code> sur un commit manuel ? Plus rapide (on n'attend pas le broker) ; un crash peut perdre les derniers commits en vol → <b>plus de doublons</b>, jamais de perte (l'écriture est déjà faite).</p>
+
+  <h3>7g. Vérifié en vrai (M2, 17-18/12)</h3>
+  <table>
+    <tr><th>Labo</th><th>Ordre</th><th>Crash</th><th>Commit de P0 après le crash</th><th>Au redémarrage</th><th>En base</th></tr>
+    <tr><td>2</td><td>écriture → commit</td><td>P0/16273, écrit, pas commité</td><td><b>16 273</b> (= à lire)</td><td>relu, <code>ignorés 1</code></td><td>1 ligne ✅</td></tr>
+    <tr><td>3</td><td>commit → écriture</td><td>P0/18565, commité, pas écrit</td><td><b>18 566</b> (= fait)</td><td>jamais relu, <code>ignorés 0</code></td><td>0 ligne ❌ (trou : 18564, —, 18566)</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--orange)"><b>Une perte ne fait aucun bruit</b> : ni erreur, ni compteur. Un doublon, si (<code>ignorés 1</code>). C'est pour ça qu'on choisit écriture → commit + <code>event_id</code>. Détail complet : <a href="cheminement.html">Cheminement, étape 11</a>.</div>
+</main>
+
+<script>
+  document.addEventListener("click", e => {
+    const dd = document.getElementById("dd");
+    if (!dd.contains(e.target)) dd.classList.remove("open");
+  });
+</script>
+</body>
+</html>

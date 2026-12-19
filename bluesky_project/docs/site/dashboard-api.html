@@ -1,0 +1,1336 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A2 — Backend du dashboard (api.py) · Bluesky × Kafka</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="vendor/atom-one-dark.min.css">
+<script src="vendor/highlight.min.js"></script>
+<style>
+  /* ---------- page plus large : le schéma a besoin de place ---------- */
+  .page{max-width:1200px}
+  .pastilles{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
+  .pastilles .pastille{font-size:.8rem;padding:3px 11px}
+
+  /* ---------- Le grand schéma : processus / threads / nœuds ---------- */
+  .filtres{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 4px}
+  .filtres span{font-weight:700;color:var(--muted);font-size:.85rem;margin-right:4px}
+  .filtres button{font:inherit;font-size:.82rem;font-weight:700;cursor:pointer;border:2px solid var(--c);color:var(--c);background:#fff;border-radius:999px;padding:3px 12px;transition:all .15s}
+  .filtres button.on{background:var(--c);color:#fff}
+  .schema{position:relative;display:grid;grid-template-columns:120px 1fr 130px;gap:64px;align-items:center;margin:26px 0 10px;padding:6px 0}
+  .ext{position:relative;z-index:2;border:2px solid var(--c);border-radius:16px;background:#fff;padding:14px 8px;text-align:center;font-weight:800;cursor:pointer;
+       box-shadow:0 8px 18px -12px color-mix(in srgb,var(--c) 80%,#000);transition:transform .12s}
+  .ext .gros{font-size:1.8rem;display:block}
+  .ext small{display:block;font-weight:500;color:var(--muted);font-size:.76rem}
+  .processus{position:relative;border:3px dashed #94a3b8;border-radius:24px;padding:38px 18px 18px;background:rgba(255,255,255,.6)}
+  .zone-titre{position:absolute;top:-15px;left:18px;font-size:.78rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:var(--c);border-radius:8px;padding:4px 10px;cursor:pointer;z-index:2}
+  .threads{display:grid;grid-template-columns:1fr 160px 1.25fr;gap:62px;align-items:stretch}
+  .thread{position:relative;border:2px solid var(--c);border-radius:18px;padding:34px 14px 16px;background:color-mix(in srgb,var(--c) 8%,#fff);
+          display:flex;flex-direction:column;gap:26px;justify-content:center}
+  .pont{display:flex;flex-direction:column;justify-content:center;padding:10px 0}
+  /* la file dessinée comme un tuyau : on entre à gauche, on sort à droite */
+  .noeud-file{text-align:center;padding:10px 8px;background:linear-gradient(180deg,#fdf2f8,#fff)}
+  .noeud-file .type{display:inline;margin:0}
+  .tuyau{display:flex;align-items:center;gap:4px;margin:8px 0 6px}
+  .tuyau .bout{font-size:.62rem;font-weight:800;text-transform:uppercase;color:var(--pink)}
+  .tuyau .msgs{flex:1;display:flex;justify-content:center;gap:3px;border-top:3px solid var(--pink);border-bottom:3px solid var(--pink);
+               padding:4px 2px;background:#fff;border-radius:3px;position:relative;overflow:hidden}
+  .tuyau .msgs i{font-style:normal;font-size:1.05rem;animation:avance 3s linear infinite}
+  .tuyau .msgs i:nth-child(2){animation-delay:-1s} .tuyau .msgs i:nth-child(3){animation-delay:-2s}
+  @keyframes avance{0%{transform:translateX(-14px);opacity:.3}50%{opacity:1}100%{transform:translateX(14px);opacity:.3}}
+  .titre-trois{margin:30px 0 0;font-size:1.05rem;color:#0f172a}
+  .titre-trois u{text-decoration-color:var(--pink);text-decoration-thickness:3px}
+  .trois .note{margin:6px 0 0;font-size:.85rem}
+  /* extraits de code numérotés, lignes importantes surlignées en orange */
+  pre.code-api .ln.hl{background:rgba(249,115,22,.22);box-shadow:inset 3px 0 0 #f97316}
+  pre.code-api .ln.hl .num-l{color:#fb923c;font-weight:700}
+  pre.code-api .ln.saut .num-l{color:#475569}
+  .legende-hl{font-size:.8rem;color:var(--muted);margin:4px 0 0}
+  .legende-hl i{font-style:normal;background:rgba(249,115,22,.22);box-shadow:inset 3px 0 0 #f97316;padding:0 6px;border-radius:3px}
+  table.expl td:first-child{white-space:nowrap;font-family:ui-monospace,monospace;font-size:.82rem;color:#c2410c;font-weight:700}
+  .noeud{position:relative;z-index:2;border:2px solid var(--c);border-radius:14px;background:#fff;padding:9px 12px;cursor:pointer;
+         box-shadow:0 6px 14px -10px color-mix(in srgb,var(--c) 90%,#000);transition:transform .12s,box-shadow .12s,opacity .15s}
+  .noeud b{font-family:ui-monospace,monospace;color:color-mix(in srgb,var(--c) 80%,#0f172a)}
+  .noeud small{display:block;color:var(--muted);font-size:.77rem;line-height:1.35;margin-top:2px}
+  .noeud.pause{border-style:dashed}
+  .noeud:hover,.ext:hover{transform:translateY(-2px)}
+  .rond{position:absolute;top:-12px;right:-12px;width:26px;height:26px;border-radius:50%;background:var(--c);color:#fff;font-weight:800;display:grid;place-items:center;font-size:.85rem;border:2px solid #fff}
+  .noeud.relie,.ext.relie{box-shadow:0 0 0 5px color-mix(in srgb,var(--c) 30%,transparent)}
+  .noeud.pale,.ext.pale{opacity:.35}
+  svg.liens{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;overflow:visible}
+  svg.liens path{fill:none;stroke-width:2.5;transition:opacity .15s,stroke-width .15s}
+  svg.liens path.pale{opacity:.12}
+  svg.liens path.fort{stroke-width:4}
+  .etiq{position:absolute;z-index:3;transform:translate(-50%,-50%);font:700 .7rem/1.2 ui-monospace,monospace;color:var(--c);background:#fff;border:1.5px solid var(--c);
+        border-radius:6px;padding:2px 6px;white-space:nowrap;pointer-events:none;transition:opacity .15s}
+  .etiq.pale{opacity:.15}
+  @media (max-width:980px){.schema{grid-template-columns:1fr;gap:20px}.threads{grid-template-columns:1fr;gap:20px}svg.liens,.etiq{display:none}}
+
+  /* ---------- Les 3 choses qui tournent ---------- */
+  .trois{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:22px}
+  .trois .carte{position:relative;cursor:pointer;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 12%,#fff),#fff 60%);border:2px solid var(--c);border-top-width:2px}
+  .trois .carte:hover{transform:translateY(-2px)}
+  .trois .rond{top:-13px;left:-13px;right:auto}
+  .trois .ou{font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--c)}
+  @media (max-width:780px){.trois{grid-template-columns:1fr}}
+
+  /* ---------- Avant / après (pourquoi deux threads) ---------- */
+  .duel{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .duel .carte{border:2px solid var(--c);background:linear-gradient(135deg,color-mix(in srgb,var(--c) 10%,#fff),#fff 60%)}
+  .chrono{font:13px/1.7 ui-monospace,monospace;background:#0f172a;color:#e2e8f0;border-radius:12px;padding:12px 14px;margin:10px 0 0;white-space:pre;overflow:auto}
+  .chrono .o{color:#fdba74} .chrono .b{color:#7dd3fc} .chrono .r{color:#fca5a5} .chrono .v{color:#86efac} .chrono .g{color:#94a3b8}
+  @media (max-width:780px){.duel{grid-template-columns:1fr}}
+
+  /* ---------- Carte du fichier ---------- */
+  .carte-fichier{display:flex;flex-direction:column;gap:8px}
+  .bloc-f{display:grid;grid-template-columns:92px 1.1fr 1.6fr 170px;gap:14px;align-items:center;background:#fff;border:1px solid var(--line);
+          border-left:8px solid var(--c);border-radius:12px;padding:10px 14px;cursor:pointer;transition:transform .12s,background .12s}
+  .bloc-f:hover{transform:translateX(4px);background:color-mix(in srgb,var(--c) 6%,#fff)}
+  .bloc-f .lg{font:700 .85rem ui-monospace,monospace;color:var(--muted)}
+  .bloc-f .quoi b{font-family:ui-monospace,monospace;color:color-mix(in srgb,var(--c) 80%,#0f172a)}
+  .bloc-f .qui{font-size:.88rem;color:#334155}
+  .bloc-f .th{justify-self:end}
+  .entete-f{display:grid;grid-template-columns:92px 1.1fr 1.6fr 170px;gap:14px;padding:0 14px 0 22px;font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  @media (max-width:780px){.bloc-f,.entete-f{grid-template-columns:1fr}.entete-f{display:none}.bloc-f .th{justify-self:start}}
+
+  /* ---------- Le pont : deux colonnes, une flèche ---------- */
+  .pont-schema{display:grid;grid-template-columns:1fr 170px 1fr;gap:0;align-items:stretch;margin-top:12px}
+  .col-t{border:2px solid var(--c);border-radius:16px;background:color-mix(in srgb,var(--c) 7%,#fff);padding:12px 14px}
+  .col-t h4{margin:0 0 8px;color:var(--c)}
+  .col-t ol{margin:0;padding-left:20px} .col-t li{margin:4px 0}
+  .col-t .ici{background:#fff;border:2px solid var(--pink);border-radius:8px;padding:2px 6px}
+  .milieu{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;font-size:.8rem;font-weight:700;color:var(--pink);padding:0 6px}
+  .milieu .tige{width:100%;height:3px;background:var(--pink);position:relative;margin:6px 0}
+  .milieu .tige::after{content:"";position:absolute;right:-2px;top:50%;transform:translateY(-50%);border-top:8px solid transparent;border-bottom:8px solid transparent;border-left:11px solid var(--pink)}
+  @media (max-width:780px){.pont-schema{grid-template-columns:1fr}}
+
+  /* ---------- Vie d'un onglet ---------- */
+  .vie{display:grid;grid-template-columns:repeat(3,1fr);gap:0;align-items:stretch}
+  .moment{border:2px solid var(--c);border-radius:16px;padding:12px 14px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 12%,#fff),#fff 60%);position:relative;margin:0 14px}
+  .moment h4{margin:0 0 6px} .moment pre.json{margin:8px 0 0;font-size:12px}
+  .moment + .moment::before{content:"➜";position:absolute;left:-26px;top:50%;transform:translateY(-50%);font-size:1.3rem;color:#94a3b8}
+  @media (max-width:780px){.vie{grid-template-columns:1fr;gap:14px}.moment+.moment::before{display:none}}
+
+  /* ---------- Cartes notions ---------- */
+  .notion{cursor:pointer;transition:transform .12s;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 10%,#fff),#fff 65%)}
+  .notion:hover{transform:translateY(-2px)}
+  .notion .emo{font-size:1.4rem}
+  .notion p{margin:4px 0 0;font-size:.9rem;color:#334155}
+  .notion .plus{display:inline-block;margin-top:8px;font-size:.75rem;font-weight:800;color:#fff;background:var(--c);border-radius:6px;padding:1px 8px}
+
+  .ou-fichier{font-size:.82rem;font-weight:700;color:var(--muted);margin:10px 0 -6px}
+  .modale-boite{max-width:880px}
+</style>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+
+<!-- ===================== NAVBAR ===================== -->
+<nav class="nav">
+  <a class="brand" href="api-exploration.html"><span>Bluesky × Kafka</span></a>
+  <div class="dropdown" id="dd">
+    <button class="dd-btn" onclick="document.getElementById('dd').classList.toggle('open')">Pages ▾</button>
+    <div class="dd-menu">
+      <a href="architecture.html" style="--c:var(--green)"><i></i>Architecture animée</a>
+      <a href="cheminement.html" style="--c:var(--teal)"><i></i>Cheminement</a>
+      <a href="api-exploration.html" style="--c:var(--sky)"><i></i>M0 — API exploration</a>
+      <a href="m1-producer.html" style="--c:var(--violet)"><i></i>M1 — Faire entrer Bluesky dans Kafka</a>
+      <a href="dashboard-api.html" class="actif" style="--c:var(--pink)"><i></i>A2 — Backend du dashboard (api.py)</a>
+      <a href="m2-stockage.html" style="--c:#6366f1"><i></i>M2 — Stocker sans perte ni doublon</a>
+      <a href="m3-lag.html" style="--c:var(--red)"><i></i>M3 — Le lag et plusieurs consumers</a>
+      <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
+      <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+    </div>
+  </div>
+</nav>
+
+<main class="page">
+  <h1>📺 A2 — Le backend du dashboard : <code>api.py</code></h1>
+  <p class="sous-titre">Fichier <code>bluesky_project/consumers/dashboard/api.py</code> · <span class="badge fait">✔ lancé et testé (16/12)</span><br>
+    Il lit Kafka et pousse chaque événement, en direct, à tous les onglets ouverts. Vues synthétiques d'abord ;
+    <b>clique sur n'importe quelle case</b> pour le détail (code, pourquoi, pièges).</p>
+
+  <div class="pastilles">
+    <span class="pastille" style="--c:var(--orange)">🟧 Kafka / thread Kafka</span>
+    <span class="pastille" style="--c:var(--pink)">🟪 le pont (file)</span>
+    <span class="pastille" style="--c:var(--sky)">🟦 thread principal (boucle asyncio)</span>
+    <span class="pastille" style="--c:var(--violet)">🟣 démarrage / arrêt (lifespan)</span>
+    <span class="pastille" style="--c:var(--green)">🟩 navigateur / onglets</span>
+    <span class="pastille" style="--c:#64748b">⬜ lu une fois au chargement</span>
+  </div>
+
+  <!-- ======================================================= 1 -->
+  <h2 id="phrase"><span class="num" style="--c:var(--pink)">1</span>En une phrase</h2>
+  <div class="flux">
+    <div class="bloc cliquable" style="--c:var(--orange)" onclick="ouvrir('n-kafka')"><span class="role">source</span>🗄️ Kafka<small>topic bluesky.jetstream.v1</small></div>
+    <div class="fleche">protocole Kafka<br>(TCP binaire)</div>
+    <div class="bloc cliquable" style="--c:var(--pink)" onclick="ouvrir('m-proc')"><span class="role">backend</span>🐍 api.py<small>consumer + serveur web</small></div>
+    <div class="fleche">WebSocket</div>
+    <div class="bloc cliquable" style="--c:var(--green)" onclick="ouvrir('n-nav')"><span class="role">front</span>🖥️ onglets<small>autant qu'on veut</small></div>
+  </div>
+  <div class="alerte" style="--c:var(--pink)"><b>Pourquoi un backend au milieu ?</b> Le navigateur ne sait ouvrir que du HTTP, du WebSocket ou du WebRTC : pas de TCP brut,
+    donc pas de protocole Kafka. Et exposer le port 9092 serait une faille. Bonus : <b>1 seul consumer</b>, quel que soit le nombre d'onglets.
+    <button class="voir" style="--c:var(--pink)" onclick="ouvrir('m-pourquoi-backend')">détail</button></div>
+
+  <!-- ======================================================= 2 -->
+  <h2 id="ensemble"><span class="num" style="--c:var(--sky)">2</span>La vue d'ensemble : 1 processus, 2 threads, 3 choses qui tournent</h2>
+  <p>Survole une case pour voir à quoi elle est reliée ; clique pour le détail. Les boutons choisissent quels liens afficher.</p>
+  <div class="filtres" id="filtres">
+    <span>Liens :</span>
+    <button data-g="flux" class="on" style="--c:var(--pink)">📨 trajet d'un message</button>
+    <button data-g="onglets" style="--c:var(--green)">🖥️ un onglet arrive / part</button>
+    <button data-g="demarrage" style="--c:var(--violet)">🚀 démarrage</button>
+    <button data-g="arret" style="--c:var(--red)">🛑 arrêt (Ctrl+C)</button>
+    <button data-g="tout" style="--c:#334155">tout</button>
+  </div>
+
+  <div class="schema" id="schema">
+    <div class="ext" id="n-kafka" style="--c:var(--orange)" onclick="ouvrir('n-kafka')"><span class="gros">🗄️</span>Kafka<small>conteneur bluesky-kafka<br>localhost:9092</small></div>
+
+    <div class="processus">
+      <span class="zone-titre" style="--c:#334155" onclick="ouvrir('m-proc')">⚙️ 1 processus — uvicorn</span>
+      <div class="threads">
+        <div class="thread" style="--c:var(--orange)">
+          <span class="zone-titre" style="--c:var(--orange)" onclick="ouvrir('m-th-kafka')">🧵 thread Kafka</span>
+          <div class="noeud" id="n-lire" style="--c:var(--orange)" onclick="ouvrir('n-lire')"><span class="rond">1</span>
+            <b>lire_kafka()</b><small>boucle infinie sur <code>poll(1.0)</code> — elle a le droit de bloquer</small></div>
+        </div>
+
+        <div class="pont">
+          <div class="noeud noeud-file" id="n-file" style="--c:var(--pink)" onclick="ouvrir('n-file')">
+            <b>📥 file</b> <small class="type"><code>asyncio.Queue</code></small>
+            <div class="tuyau"><span class="bout">entrée</span><span class="msgs"><i>✉️</i><i>✉️</i><i>✉️</i></span><span class="bout">sortie</span></div>
+            <small>les messages <b>attendent leur tour</b> : premier entré, premier sorti</small>
+          </div>
+        </div>
+
+        <div class="thread" style="--c:var(--sky)">
+          <span class="zone-titre" style="--c:var(--sky)" onclick="ouvrir('m-th-principal')">🧵 thread principal · boucle asyncio</span>
+          <div class="noeud pause" id="n-life" style="--c:var(--violet)" onclick="ouvrir('n-life')"><b>lifespan()</b><small>démarre tout, puis <b>en pause</b> sur <code>yield</code> jusqu'au Ctrl+C</small></div>
+          <div class="noeud" id="n-diff" style="--c:var(--sky)" onclick="ouvrir('n-diff')"><span class="rond">2</span>
+            <b>diffuseur()</b><small>prend chaque texte dans la file → l'envoie à tous les onglets</small></div>
+          <div class="noeud" id="n-set" style="--c:#0284c7" onclick="ouvrir('n-set')"><b>📋 onglets</b><small><code>set</code> des WebSocket ouverts</small></div>
+          <div class="noeud" id="n-conn" style="--c:var(--green)" onclick="ouvrir('n-conn')"><span class="rond">3</span>
+            <b>connexion(ws) × N</b><small>une par onglet ouvert : arrive, reste, part</small></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ext" id="n-nav" style="--c:var(--green)" onclick="ouvrir('n-nav')"><span class="gros">🖥️</span>Onglets<small>navigateur<br>ws://127.0.0.1:8000/ws</small></div>
+  </div>
+
+  <h3 class="titre-trois">⚡ Ces 3 fonctions tournent <u>en même temps</u>, du démarrage au Ctrl+C</h3>
+  <div class="trois">
+    <div class="carte" style="--c:var(--orange)" onclick="ouvrir('n-lire')"><span class="rond">1</span>
+      <div class="ou">thread Kafka</div><h3><code>lire_kafka()</code></h3>
+      <p><b>Lit Kafka sans arrêt</b> et <b>envoie au thread principal chaque message qui arrive</b> (il le dépose dans la file).</p>
+      <p class="note">Il bloque sur <code>poll()</code> : pas grave, il est seul dans son thread.</p></div>
+    <div class="carte" style="--c:var(--sky)" onclick="ouvrir('n-diff')"><span class="rond">2</span>
+      <div class="ou">thread principal</div><h3><code>diffuseur()</code></h3>
+      <p><b>Se déclenche à chaque nouveau message dans la file</b> et l'<b>envoie à tous les onglets ouverts</b>.</p>
+      <p class="note">Entre deux messages, il dort (<code>await file.get()</code>) et ne coûte rien.</p></div>
+    <div class="carte" style="--c:var(--green)" onclick="ouvrir('n-conn')"><span class="rond">3</span>
+      <div class="ou">thread principal</div><h3><code>connexion(ws)</code> × N</h3>
+      <p><b>Se déclenche quand un onglet s'ouvre</b> : l'accepte et l'ajoute à la liste <code>onglets</code> ; <b>le retire quand il se ferme</b>.</p>
+      <p class="note">Une par onglet ouvert. Entre les deux, elle dort (<code>await ws.receive_text()</code>).</p></div>
+  </div>
+  <div class="alerte" style="--c:var(--sky)"><b>« En même temps », précisément :</b> <b>①</b> tourne vraiment en parallèle, dans son propre thread.
+    <b>②</b> et <b>③</b> partagent le thread principal : la boucle asyncio passe de l'un à l'autre à chaque <code>await</code>
+    (comme A et B dans <code>demo_loop.py</code>, voir partie 3). Comme ils passent leur temps à attendre, ça revient au même : aucun n'attend l'autre.</div>
+
+  <!-- ======================================================= 3 -->
+  <h2 id="pourquoi"><span class="num" style="--c:var(--orange)">3</span>Pourquoi deux threads ? Parce que <code>poll()</code> bloque</h2>
+  <div class="duel">
+    <div class="carte" style="--c:var(--red)">
+      <h3>❌ Tout dans le thread principal</h3>
+      <p>FastAPI n'a qu'<b>un thread</b> pour tout faire, et il ne peut travailler que quand le code lui <b>rend la main</b> (à un <code>await</code>).
+        <code>poll()</code> n'a pas d'<code>await</code> et bloque jusqu'à 1 s.</p>
+      <div class="chrono"><span class="o">poll()</span> <span class="g">… 1 s figé</span>
+<span class="o">poll()</span> <span class="g">… 1 s figé</span>
+<span class="o">poll()</span> <span class="g">… 1 s figé</span>          <span class="r">← la boucle ne rend JAMAIS la main</span>
+<span class="r">onglet 1 : « bonjour ? »   → personne pour l'accepter</span></div>
+      <p><b>Même le premier onglet ne peut pas se connecter.</b> La page tourne dans le vide.</p>
+    </div>
+    <div class="carte" style="--c:var(--green)">
+      <h3>✅ Un thread rien que pour Kafka</h3>
+      <p>Le blocage est enfermé dans son propre thread. Le thread principal reste libre pour accepter les onglets et envoyer.</p>
+      <div class="chrono"><span class="o">thread Kafka   : poll… poll… texte → file  poll…</span>
+<span class="b">thread principal: accepte onglet 1 · envoie · accepte onglet 2 · envoie</span>
+<span class="v">                  ↑ jamais bloqué</span></div>
+      <p>Le prix à payer : il faut un <b>pont</b> pour passer les textes d'un thread à l'autre (partie 6).</p>
+    </div>
+  </div>
+  <div class="boutons">
+    <button class="voir" style="--c:var(--orange)" onclick="ouvrir('m-demo')">🧪 les démos qu'on a lancées (await vs time.sleep)</button>
+    <button class="voir" style="--c:var(--orange)" onclick="ouvrir('m-options')">⚖️ les 3 options envisagées (thread / to_thread / aiokafka)</button>
+  </div>
+
+  <!-- ======================================================= 4 -->
+  <h2 id="ordre"><span class="num" style="--c:var(--violet)">4</span>L'ordre d'exécution, étape par étape</h2>
+  <p>Le piège : <b>on n'appelle aucune de nos fonctions nous-mêmes</b>. On les <b>donne</b> à uvicorn / FastAPI, qui les appellent au bon moment.</p>
+  <div class="lignage">
+    <div class="etape fait" style="--c:#334155">
+      <div class="etape-emoji">🚀</div>
+      <div class="etape-tete"><span class="etape-num">1</span><b>Tu tapes <code>uvicorn api:app</code></b><span class="tag t-term">Terminal</span></div>
+      <p class="pourquoi">Un <b>processus</b> démarre. Il naît avec <b>un thread</b> (le thread principal). uvicorn y crée la <b>boucle asyncio</b>.</p>
+      <button class="btn-detail" onclick="ouvrir('e1')">détail →</button>
+    </div>
+    <div class="lien"></div>
+    <div class="etape fait" style="--c:#64748b">
+      <div class="etape-emoji">📖</div>
+      <div class="etape-tete"><span class="etape-num">2</span><b>Python lit <code>api.py</code>, une fois, de haut en bas</b><span class="tag t-py">Python</span></div>
+      <p class="pourquoi">Il <b>prépare</b>, il ne lance rien : chaque <code>def</code> crée une fonction <b>sans l'exécuter</b>, les <code>@</code> rangent les fonctions,
+        <code>app = FastAPI(lifespan=lifespan)</code> crée l'appli. uvicorn récupère ensuite la variable <code>app</code> (le <code>:app</code> de la commande).</p>
+      <button class="btn-detail" onclick="ouvrir('e2')">détail →</button>
+    </div>
+    <div class="lien"></div>
+    <div class="etape fait" style="--c:var(--violet)">
+      <div class="etape-emoji">🟢</div>
+      <div class="etape-tete"><span class="etape-num">3</span><b>FastAPI exécute <code>lifespan()</code> jusqu'au <code>yield</code></b><span class="tag t-py">Python</span></div>
+      <p class="pourquoi">Le seul moment où <b>on</b> lance des choses :</p>
+      <table class="mini">
+        <tr><td><code>file = asyncio.Queue()</code></td><td>crée la file vide</td></tr>
+        <tr><td><code>create_task(diffuseur(file))</code></td><td>lance <b>②</b> en tâche de fond</td></tr>
+        <tr><td><code>Thread(target=lire_kafka, …).start()</code></td><td>fait naître le thread Kafka → <b>①</b></td></tr>
+      </table>
+      <button class="btn-detail" onclick="ouvrir('n-life')">détail →</button>
+    </div>
+    <div class="lien"></div>
+    <div class="etape fait" style="--c:var(--sky)">
+      <div class="etape-emoji">🔁</div>
+      <div class="etape-tete"><span class="etape-num">4</span><b>Le serveur tourne</b> (lifespan est en pause sur <code>yield</code>)</div>
+      <p class="pourquoi"><b>①</b> poll → texte → file &nbsp;·&nbsp; <b>②</b> file → tous les onglets &nbsp;·&nbsp;
+        <b>③</b> à chaque onglet qui ouvre <code>/ws</code>, FastAPI appelle <code>connexion(ws)</code> tout seul.</p>
+      <button class="btn-detail" onclick="ouvrir('e4')">détail →</button>
+    </div>
+    <div class="lien"></div>
+    <div class="etape fait" style="--c:var(--red)">
+      <div class="etape-emoji">🛑</div>
+      <div class="etape-tete"><span class="etape-num">5</span><b>Ctrl+C : FastAPI reprend <code>lifespan</code> après le <code>yield</code></b></div>
+      <p class="pourquoi"><code>arret.set()</code> → le thread Kafka sort de sa boucle et ferme son consumer · <code>thread.join()</code> → on l'attend · <code>tache.cancel()</code> → on arrête ②.</p>
+      <button class="btn-detail" onclick="ouvrir('e5')">détail →</button>
+    </div>
+  </div>
+
+  <!-- ======================================================= 5 -->
+  <h2 id="carte"><span class="num" style="--c:#64748b">5</span>La carte du fichier : qui exécute quoi, et quand</h2>
+  <p>Le fichier de haut en bas. La couleur dit <b>dans quel thread</b> le bloc tourne. Clique sur un bloc pour voir son code.</p>
+  <div class="entete-f"><span>lignes</span><span>bloc</span><span>quand ça s'exécute</span><span>thread</span></div>
+  <div class="carte-fichier">
+    <div class="bloc-f" style="--c:#cbd5e1" onclick="ouvrir('f-doc')"><span class="lg">1–46</span><span class="quoi"><b>docstring</b></span>
+      <span class="qui">jamais : c'est un texte de documentation (l'ordre d'exécution, le rappel sur les décorateurs)</span><span class="th pastille" style="--c:#94a3b8">—</span></div>
+    <div class="bloc-f" style="--c:#64748b" onclick="ouvrir('f-glob')"><span class="lg">47–67</span><span class="quoi"><b>imports, TOPIC, onglets, arret</b></span>
+      <span class="qui">une fois, à la lecture du fichier (étape 2)</span><span class="th pastille" style="--c:#64748b">principal</span></div>
+    <div class="bloc-f" style="--c:var(--orange)" onclick="ouvrir('n-lire')"><span class="lg">71–105</span><span class="quoi"><b>lire_kafka()</b> ①</span>
+      <span class="qui">lancée par <code>thread.start()</code> (étape 3), tourne jusqu'à <code>arret.set()</code></span><span class="th pastille" style="--c:var(--orange)">Kafka</span></div>
+    <div class="bloc-f" style="--c:var(--sky)" onclick="ouvrir('n-diff')"><span class="lg">109–119</span><span class="quoi"><b>diffuseur()</b> ②</span>
+      <span class="qui">lancée par <code>create_task</code> (étape 3), tourne jusqu'à <code>tache.cancel()</code></span><span class="th pastille" style="--c:var(--sky)">principal</span></div>
+    <div class="bloc-f" style="--c:var(--violet)" onclick="ouvrir('n-life')"><span class="lg">122–136</span><span class="quoi"><b>@asynccontextmanager<br>lifespan()</b></span>
+      <span class="qui">appelée par FastAPI : avant <code>yield</code> au démarrage, après <code>yield</code> à l'arrêt</span><span class="th pastille" style="--c:var(--violet)">principal</span></div>
+    <div class="bloc-f" style="--c:#64748b" onclick="ouvrir('f-app')"><span class="lg">139–141</span><span class="quoi"><b>app = FastAPI(lifespan=lifespan)</b></span>
+      <span class="qui">une fois, à la lecture : crée l'appli et lui <b>donne</b> lifespan (sans l'exécuter)</span><span class="th pastille" style="--c:#64748b">principal</span></div>
+    <div class="bloc-f" style="--c:var(--teal)" onclick="ouvrir('n-page')"><span class="lg">144–148</span><span class="quoi"><b>@app.get("/")<br>page()</b></span>
+      <span class="qui">appelée par FastAPI à chaque chargement de <code>http://127.0.0.1:8000/</code> : renvoie <code>static/index.html</code></span><span class="th pastille" style="--c:var(--teal)">principal</span></div>
+    <div class="bloc-f" style="--c:var(--green)" onclick="ouvrir('n-conn')"><span class="lg">151–167</span><span class="quoi"><b>@app.websocket("/ws")<br>connexion(ws)</b> ③</span>
+      <span class="qui">le <code>@</code> s'exécute à la lecture (range la fonction) ; <code>connexion</code> est appelée par FastAPI <b>à chaque onglet</b></span><span class="th pastille" style="--c:var(--green)">principal</span></div>
+  </div>
+  <div class="alerte" style="--c:var(--orange)"><b>Une seule fonction tourne dans le thread Kafka : <code>lire_kafka()</code>.</b> Tout le reste du fichier tourne dans le thread principal.</div>
+
+  <!-- ======================================================= 6 -->
+  <h2 id="pont"><span class="num" style="--c:var(--pink)">6</span>Le pont : passer un texte du thread Kafka au thread principal</h2>
+  <p>La ligne 102 : <code>loop.call_soon_threadsafe(file.put_nowait, texte)</code> = « <b>boucle, dès que tu as la main, exécute <code>file.put_nowait(texte)</code> toi-même</b> ».</p>
+  <div class="pont-schema">
+    <div class="col-t" style="--c:var(--orange)">
+      <h4>🧵 thread Kafka</h4>
+      <ol>
+        <li><code>msg = consumer.poll(1.0)</code></li>
+        <li><code>texte = json.dumps({…})</code></li>
+        <li class="ici"><code>loop.call_soon_threadsafe(file.put_nowait, texte)</code></li>
+        <li>retour au <code>poll</code>, sans attendre</li>
+      </ol>
+    </div>
+    <div class="milieu">« ajoute ça à ta liste<div class="tige"></div>et réveille-toi »</div>
+    <div class="col-t" style="--c:var(--sky)">
+      <h4>🧵 thread principal (boucle)</h4>
+      <ol>
+        <li>la boucle dormait → elle est <b>réveillée</b></li>
+        <li class="ici"><code>file.put_nowait(texte)</code> ← exécuté <b>ici</b></li>
+        <li><code>diffuseur</code> se réveille sur <code>await file.get()</code></li>
+        <li><code>await ws.send_text(texte)</code> pour chaque onglet</li>
+      </ol>
+    </div>
+  </div>
+  <div class="alerte" style="--c:var(--pink)"><b>Règle :</b> un thread ne touche jamais directement aux objets asyncio de l'autre ; il <b>demande</b> à la boucle de le faire.
+    Note <code>file.put_nowait</code> <b>sans parenthèses</b> : on donne la fonction et son argument, c'est la boucle qui fait l'appel.
+    <button class="voir" style="--c:var(--pink)" onclick="ouvrir('m-pont')">pourquoi pas file.put_nowait(texte) directement ?</button></div>
+
+  <!-- ======================================================= 7 -->
+  <h2 id="onglet"><span class="num" style="--c:var(--green)">7</span>La vie d'un onglet : <code>connexion(ws)</code></h2>
+  <p><code>connexion</code> n'envoie <b>aucun</b> message Kafka (c'est <code>diffuseur</code>). Elle gère trois moments : <b>l'onglet arrive, reste, part.</b></p>
+  <div class="vie">
+    <div class="moment" style="--c:var(--green)"><h4>1. 👋 il arrive</h4>
+      <pre class="json language-python">await ws.accept()     # 101 Switching Protocols
+onglets.add(ws)       # diffuseur le verra</pre></div>
+    <div class="moment" style="--c:var(--sky)"><h4>2. 😴 il reste</h4>
+      <pre class="json language-python">while True:
+    await ws.receive_text()   # dort ici</pre>
+      <p class="note">Si la fonction finissait, FastAPI fermerait la connexion : elle doit rester « vivante ».</p></div>
+    <div class="moment" style="--c:var(--red)"><h4>3. 🚪 il part</h4>
+      <pre class="json language-python">except WebSocketDisconnect: pass
+finally:
+    onglets.discard(ws)</pre></div>
+  </div>
+  <h3 style="margin-top:22px">Un WebSocket marche dans les deux sens</h3>
+  <table>
+    <tr><th>Côté Python (serveur)</th><th>Sens</th><th>Côté navigateur (JS)</th></tr>
+    <tr><td><code>await ws.send_text(texte)</code> — dans <code>diffuseur</code></td><td>serveur → front</td><td><code>ws.onmessage = (e) =&gt; …e.data</code></td></tr>
+    <tr><td><code>await ws.receive_text()</code> — dans <code>connexion</code></td><td>front → serveur</td><td><code>ws.send("…")</code> (pas utilisé pour l'instant)</td></tr>
+  </table>
+  <div class="boutons"><button class="voir" style="--c:var(--green)" onclick="ouvrir('n-conn')">le code complet de connexion(), ligne par ligne</button></div>
+
+  <!-- ======================================================= 8 -->
+  <h2 id="notions"><span class="num" style="--c:var(--yellow)">8</span>Les notions Python rencontrées</h2>
+  <p>Tout ce qui était nouveau en lisant <code>api.py</code>. Une carte = une notion, avec une mini-démo à lancer.</p>
+  <div class="grille g3">
+    <div class="carte notion" style="--c:var(--violet)" onclick="ouvrir('p-deco')"><span class="emo">🎀</span><h3>Décorateur <code>@</code></h3>
+      <p><code>@deco</code> au-dessus de <code>def f</code> = <code>f = deco(f)</code>. <code>deco</code> s'exécute tout de suite, <code>f</code> non.</p><span class="plus">voir +</span></div>
+    <div class="carte notion" style="--c:#64748b" onclick="ouvrir('p-def')"><span class="emo">📝</span><h3><code>def</code> ne lance rien</h3>
+      <p>Écrire une fonction la crée. Seul <code>f()</code> avec parenthèses l'exécute.</p><span class="plus">voir +</span></div>
+    <div class="carte notion" style="--c:var(--sky)" onclick="ouvrir('p-asyncio')"><span class="emo">🔄</span><h3><code>asyncio</code> et la boucle</h3>
+      <p>Module standard. La boucle = un objet qui fait avancer les fonctions <code>async</code> à tour de rôle.</p><span class="plus">voir +</span></div>
+    <div class="carte notion" style="--c:var(--sky)" onclick="ouvrir('p-await')"><span class="emo">⏸️</span><h3><code>await</code> = rendre la main</h3>
+      <p>Pendant l'attente, la boucle s'occupe des autres. Sans <code>await</code>, tout est figé.</p><span class="plus">voir +</span></div>
+    <div class="carte notion" style="--c:var(--sky)" onclick="ouvrir('p-task')"><span class="emo">🎬</span><h3><code>create_task</code></h3>
+      <p>Appeler une fonction <code>async</code> n'exécute rien. <code>create_task</code> la confie à la boucle, en fond.</p><span class="plus">voir +</span></div>
+    <div class="carte notion" style="--c:var(--violet)" onclick="ouvrir('p-yield')"><span class="emo">✂️</span><h3><code>yield</code> dans lifespan</h3>
+      <p>Coupe <code>lifespan</code> en deux : démarrage avant, arrêt après. Entre les deux : pause.</p><span class="plus">voir +</span></div>
+    <div class="carte notion" style="--c:var(--orange)" onclick="ouvrir('p-thread')"><span class="emo">🧵</span><h3><code>threading.Thread</code></h3>
+      <p><code>target=</code> la fonction, <code>args=</code> ses arguments, <code>.start()</code> la lance dans un nouveau thread.</p><span class="plus">voir +</span></div>
+    <div class="carte notion" style="--c:var(--red)" onclick="ouvrir('n-arret')"><span class="emo">🚩</span><h3><code>threading.Event</code></h3>
+      <p>Un objet qui contient un booléen (False au départ). <code>.set()</code> → True, <code>.is_set()</code> le lit.</p><span class="plus">voir +</span></div>
+    <div class="carte notion" style="--c:var(--pink)" onclick="ouvrir('n-file')"><span class="emo">📬</span><h3><code>asyncio.Queue</code></h3>
+      <p>Une file d'attente : on ajoute à la fin, on retire au début. Contient des textes, pas des fonctions.</p><span class="plus">voir +</span></div>
+    <div class="carte notion" style="--c:#0284c7" onclick="ouvrir('n-set')"><span class="emo">📋</span><h3><code>set()</code></h3>
+      <p>Comme <code>Set</code> en JS : pas d'ordre, pas de doublon. <code>add</code>, <code>discard</code>.</p><span class="plus">voir +</span></div>
+    <div class="carte notion" style="--c:#475569" onclick="ouvrir('p-annot')"><span class="emo">🏷️</span><h3>Annotations <code>x: Type</code></h3>
+      <p>Comme TypeScript, mais Python ne vérifie rien : c'est de la documentation.</p><span class="plus">voir +</span></div>
+    <div class="carte notion" style="--c:var(--teal)" onclick="ouvrir('p-json')"><span class="emo">🔁</span><h3><code>json.loads</code> / <code>dumps</code></h3>
+      <p><code>loads</code> = texte → dict (<code>JSON.parse</code>), <code>dumps</code> = dict → texte (<code>JSON.stringify</code>).</p><span class="plus">voir +</span></div>
+  </div>
+
+  <!-- ======================================================= 9 -->
+  <h2 id="processus"><span class="num" style="--c:#334155">9</span>Pourquoi un seul processus (et pas de <code>--workers</code>)</h2>
+  <table>
+    <tr><th></th><th>PHP (Apache prefork / PHP-FPM)</th><th>FastAPI (uvicorn)</th></tr>
+    <tr><td>Processus</td><td>un groupe de workers, réutilisés</td><td><b>un seul</b>, qui vit jusqu'au Ctrl+C</td></tr>
+    <tr><td>Mémoire entre requêtes</td><td>effacée après chaque requête</td><td><b>gardée</b> (le set <code>onglets</code>)</td></tr>
+    <tr><td>Requêtes simultanées</td><td>une par worker</td><td>toutes sur <b>le même thread</b>, chacune rend la main à chaque <code>await</code></td></tr>
+    <tr><td>Un code qui bloque</td><td>bloque un worker</td><td><b>bloque tout</b> → d'où le thread Kafka</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--red)"><b>Avec <code>--workers 4</code></b> : 4 processus → <b>4 consumers</b> dans le groupe <code>dashboard</code> (les 6 partitions réparties entre eux)
+    et <b>4 sets <code>onglets</code> séparés</b>. Un onglet ne verrait que les partitions de son worker. Donc le dashboard reste à 1 processus.
+    <button class="voir" style="--c:var(--red)" onclick="ouvrir('m-proc')">processus vs thread</button></div>
+
+  <!-- ======================================================= 10 -->
+  <h2 id="lancer"><span class="num" style="--c:var(--green)">10</span>Lancer et tester <span class="badge fait">✔ fait (16/12)</span></h2>
+  <pre class="json language-bash"># une fois : installer FastAPI et uvicorn dans le venv
+pip install fastapi uvicorn
+
+# terminal 1 : le backend (depuis ~/data-ingestion-lab, .venv activé, bluesky-kafka démarré)
+uvicorn api:app --app-dir bluesky_project/consumers/dashboard --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 2
+
+# terminal 2 : un « onglet » en ligne de commande (client WebSocket de la librairie websockets)
+python -m websockets ws://127.0.0.1:8000/ws
+
+# terminal 3 : des messages
+python bluesky_project/producer/producer.py --duree 20</pre>
+  <div class="alerte" style="--c:var(--orange)"><b>Ne pas lancer <code>test-terminal.py</code> en même temps</b> : même groupe <code>dashboard</code> → les partitions
+    seraient partagées entre les deux, et chacun ne verrait qu'une partie des messages.</div>
+  <table>
+    <tr><th>Option</th><th>Pourquoi</th></tr>
+    <tr><td><code>api:app</code></td><td>fichier <code>api.py</code>, variable <code>app</code></td></tr>
+    <tr><td><code>--app-dir bluesky_project/consumers/dashboard</code></td><td>le dossier où chercher <code>api.py</code></td></tr>
+    <tr><td><code>--host 127.0.0.1</code></td><td>écoute seulement en local, jamais sur Internet (règle du VPS)</td></tr>
+    <tr><td><code>--timeout-graceful-shutdown 2</code></td><td>au Ctrl+C, n'attend pas plus de 2 s que les onglets ouverts se ferment</td></tr>
+  </table>
+  <h3 style="margin-top:22px">Sortie réelle (16/12) — terminal 1, du démarrage au Ctrl+C</h3>
+  <pre class="json language-bash">INFO:     Started server process [1443280]                ← étape 1 : le processus
+INFO:     Waiting for application startup.                 ← étape 3 : lifespan démarre
+[kafka] abonné à bluesky.jetstream.v1                      ← thread Kafka (ligne 82)
+INFO:     Application startup complete.                    ← lifespan est sur le yield
+INFO:     Uvicorn running on http://127.0.0.1:8000
+INFO:     127.0.0.1:60784 - "WebSocket /ws" [accepted]     ← ws.accept() : le 101
+[ws] onglet connecté (1 ouvert(s))                         ← connexion(), ligne 159
+INFO:     127.0.0.1:59420 - "WebSocket /ws" [accepted]
+[ws] onglet connecté (2 ouvert(s))
+[ws] onglet fermé (1 ouvert(s))                            ← WebSocketDisconnect → finally
+^C INFO:  Shutting down
+[ws] onglet fermé (0 ouvert(s))
+INFO:     Waiting for application shutdown.                ← lifespan reprend après le yield
+[kafka] consumer fermé                                     ← arret.set() → finally → close()
+INFO:     Application shutdown complete.
+INFO:     Finished server process [1443280]</pre>
+  <h3>Terminal 2 — ce que reçoit un « onglet »</h3>
+  <pre class="json language-bash">Connected to ws://127.0.0.1:8000/ws.
+&lt; {"partition": 0, "offset": 11290, "event_type": "app.bsky.feed.like.delete", "event_time": "2026-12-16T18:37:02.064554+00:00"}
+&lt; {"partition": 0, "offset": 11291, "event_type": "app.bsky.feed.like.delete", "event_time": "2026-12-16T18:37:02.064554+00:00"}
+&lt; {"partition": 2, "offset": 9852, "event_type": "app.bsky.feed.like.create", "event_time": "2026-12-16T18:37:01.984824+00:00"}
+…
+Connection closed: 1000 (OK).</pre>
+  <div class="alerte" style="--c:var(--green)"><b>✔ 2 clients ouverts = les mêmes messages, les 6 partitions chacun, avec 1 seul consumer.</b>
+    Comparé au labo du 07/12 (6 × test-terminal.py = 1 partition chacun) : ici Kafka ne voit qu'un consumer, et <code>diffuseur</code> copie chaque message vers chaque onglet.
+    Détail : l'ordre de <code>[kafka] abonné</code> et <code>startup complete</code> change d'un lancement à l'autre → les deux threads tournent vraiment en même temps.</div>
+
+  <!-- ======================================================= 11 -->
+  <h2 id="page-web"><span class="num" style="--c:var(--teal)">11</span>La page web : <code>static/index.html</code> <span class="badge fait">✔ fait (17/12)</span></h2>
+  <p>Ouvrir <code>http://127.0.0.1:8000/</code>. Le navigateur fait <b>deux</b> connexions, l'une après l'autre :</p>
+  <div class="flux">
+    <div class="bloc cliquable" style="--c:var(--green)" onclick="ouvrir('n-nav')"><span class="role">navigateur</span>🖥️ onglet</div>
+    <div class="fleche">① GET / (HTTP)</div>
+    <div class="bloc cliquable" style="--c:var(--teal)" onclick="ouvrir('n-page')"><span class="role">api.py</span>page()<small>renvoie le HTML, terminé</small></div>
+    <div class="fleche">② GET /ws + Upgrade</div>
+    <div class="bloc cliquable" style="--c:var(--green)" onclick="ouvrir('n-conn')"><span class="role">api.py</span>connexion(ws)<small>reste ouverte</small></div>
+  </div>
+  <table>
+    <tr><th>Code JS</th><th>Rôle</th><th>Côté Python</th></tr>
+    <tr><td><code>new WebSocket(`ws://${location.host}/ws`)</code></td><td>se connecte au serveur qui a servi la page (pas d'adresse en dur)</td><td>déclenche <code>connexion(ws)</code></td></tr>
+    <tr><td><code>ws.onopen</code> / <code>ws.onclose</code></td><td>« ● connecté » vert / « ● déconnecté » rouge</td><td><code>accept()</code> / fermeture (ex. Ctrl+C sur uvicorn)</td></tr>
+    <tr><td><code>ws.onmessage = (e) =&gt; …</code></td><td>appelée à chaque message</td><td>chaque <code>send_text(texte)</code> de diffuseur</td></tr>
+    <tr><td><code>JSON.parse(e.data)</code></td><td>texte → objet</td><td>l'inverse du <code>json.dumps</code> de lire_kafka</td></tr>
+    <tr><td><code>MAX_LIGNES = 50</code></td><td>seulement les 50 dernières lignes : à ~400 évts/s, le DOM grossirait sans fin</td><td>—</td></tr>
+    <tr><td><code>textContent</code></td><td>une donnée externe n'est jamais interprétée comme du HTML (XSS)</td><td>—</td></tr>
+  </table>
+  <h3 style="margin-top:22px">Sortie réelle (17/12) — terminal 1</h3>
+  <pre class="json language-bash">INFO:     127.0.0.1:44968 - "GET / HTTP/1.1" 200 OK              ← page()
+INFO:     127.0.0.1:44982 - "WebSocket /ws" [accepted]            ← le JS de la page ouvre /ws
+[ws] onglet connecté (1 ouvert(s))
+INFO:     127.0.0.1:44968 - "GET /favicon.ico HTTP/1.1" 404 Not Found   ← le navigateur demande l'icône tout seul : sans conséquence
+INFO:     127.0.0.1:42766 - "GET / HTTP/1.1" 200 OK               ← 2e onglet
+[ws] onglet connecté (2 ouvert(s))
+INFO:     127.0.0.1:42782 - "GET / HTTP/1.1" 200 OK               ← F5 sur un onglet :
+[ws] onglet fermé (1 ouvert(s))                                   ←   l'ancienne page ferme son WebSocket
+[ws] onglet connecté (2 ouvert(s))                                ←   la nouvelle en rouvre un</pre>
+  <div class="alerte" style="--c:var(--green)"><b>✔ Deux onglets, même compteur (<code>reçus : 7653</code>), mêmes lignes dans le même ordre</b> ; couleurs par partition → les paquets de <code>poll()</code> se voient.
+    Ctrl+C sur uvicorn → les deux pages passent à « ● déconnecté ». Port <code>44968</code> réutilisé pour <code>/</code> et <code>/favicon.ico</code> : keep-alive HTTP ; le WebSocket a sa propre connexion.</div>
+</main>
+
+<!-- ===================== MODALE ===================== -->
+<div class="modale" id="modale" onclick="if(event.target===this)fermer()">
+  <div class="modale-boite" id="m-boite">
+    <button class="fermer" onclick="fermer()">×</button>
+    <div id="m-corps"></div>
+  </div>
+</div>
+
+<!-- =========================================================== CONTENU DES MODALES -->
+
+<template id="m-pourquoi-backend" data-c="#ec4899">
+  <h3>🐍 Pourquoi un backend entre Kafka et le navigateur</h3>
+  <h4>1. Le navigateur ne peut pas parler Kafka</h4>
+  <p><code>confluent_kafka</code> (via librdkafka) ouvre une <b>connexion TCP brute</b> vers le broker et parle le <b>protocole Kafka</b>, un protocole binaire
+    (requêtes <code>Fetch</code>, <code>Produce</code>, <code>JoinGroup</code>, <code>OffsetCommit</code>…). Un navigateur ne sait ouvrir que <b>HTTP</b>, <b>WebSocket</b>
+    et <b>WebRTC</b> : pas de TCP brut (interdiction de sécurité). Aucune librairie JS ne peut donc être consumer Kafka dans un onglet.</p>
+  <h4>2. Même si c'était possible, on ne le ferait pas</h4>
+  <table>
+    <tr><td><b>Sécurité</b></td><td>il faudrait exposer le port 9092 ; or un client Kafka peut aussi <b>écrire</b> dans le topic, créer des groupes… Sur le VPS : jamais de port publié sur Internet.</td></tr>
+    <tr><td><b>Charge</b></td><td>50 onglets = 50 consumers dans le groupe, et un rebalance à chaque ouverture/fermeture d'onglet. Avec le backend : <b>1 consumer</b>, qui distribue.</td></tr>
+  </table>
+  <h4>3. Pourquoi WebSocket plutôt que du polling HTTP</h4>
+  <table>
+    <tr><th></th><th>Polling (1 requête/s)</th><th>WebSocket</th></tr>
+    <tr><td>3 onglets, 1 minute</td><td><b>180 requêtes</b>, qu'il y ait du nouveau ou non</td><td><b>3 connexions</b>, ouvertes une fois</td></tr>
+    <tr><td>Qui parle en premier ?</td><td>toujours le client (HTTP : 1 requête = 1 réponse)</td><td>le serveur <b>pousse</b> dès qu'un message arrive</td></tr>
+    <tr><td>Ce que le serveur doit garder</td><td>un historique des messages, pour répondre à « quoi de neuf depuis X ? » (le client garde le curseur X)</td><td>rien : il envoie et oublie</td></tr>
+  </table>
+  <p>Comment ça s'ouvre : le navigateur envoie une requête HTTP <code>GET /ws</code> avec l'en-tête <code>Upgrade: websocket</code> ; le serveur répond
+    <code>101 Switching Protocols</code> ; ensuite la même connexion TCP reste ouverte et les deux côtés peuvent s'envoyer des messages quand ils veulent.</p>
+  <p class="note">Alternative : SSE (Server-Sent Events), plus simple mais dans un seul sens (serveur → front). WebSocket choisi pour pouvoir plus tard envoyer des commandes depuis la page (ex. un filtre).</p>
+</template>
+
+<template id="n-kafka" data-c="#f97316">
+  <h3>🗄️ Kafka : la source</h3>
+  <p>Le broker tourne dans le conteneur Docker <code>bluesky-kafka</code>, joignable sur <code>localhost:9092</code>. Le producer y écrit les événements Bluesky
+    dans le topic <code>bluesky.jetstream.v1</code> (6 partitions, clé = <code>did</code>). <code>api.py</code> n'est qu'<b>un consumer de plus</b>,
+    avec la même config que <code>test-terminal.py (même dossier)</code>.</p>
+  <h4>La connexion à Kafka (dans <code>lire_kafka</code>, donc dans le thread Kafka)</h4>
+  <p class="ou-fichier">📍 api.py, lignes 75–82</p><pre class="json code-l code-api" data-hl="76,77,78,79,81">65|    consumer = Consumer({
+76|        "bootstrap.servers": "localhost:9092",
+77|        "group.id": "dashboard",            # le même groupe que la version terminal : ne pas lancer les deux en même temps
+78|        "auto.offset.reset": "latest",      # le direct : seulement les messages qui arrivent après le démarrage
+79|        "enable.auto.commit": False,        # pas de commit : un affichage n'a rien à rattraper
+80|    })
+81|    consumer.subscribe([TOPIC])
+82|    print("[kafka] abonné à", TOPIC)</pre><p class="legende-hl"><i>ligne surlignée</i> = les lignes importantes, expliquées dessous.</p>
+  <table class="expl">
+    <tr><td>76</td><td>l'adresse du broker. Le consumer ouvre une connexion TCP et parle le protocole Kafka (binaire).</td></tr>
+    <tr><td>77</td><td><code>group.id "dashboard"</code> : le même groupe que la version terminal → <b>ne pas lancer les deux en même temps</b> (ils se partageraient les partitions).</td></tr>
+    <tr><td>78</td><td><code>latest</code> : le direct, seulement les messages qui arrivent après le démarrage (le groupe n'a jamais d'offset enregistré).</td></tr>
+    <tr><td>79</td><td>pas de commit : un affichage n'a rien à rattraper.</td></tr>
+    <tr><td>81</td><td>s'abonne au topic → Kafka attribue les 6 partitions à ce consumer (seul dans son groupe).</td></tr>
+  </table>
+  <h4>Ce qu'on récupère à chaque <code>poll</code></h4>
+  <p class="ou-fichier">📍 api.py, lignes 85 et 91–98</p><pre class="json code-l code-api" data-hl="85,91,94,95,96">75|            msg = consumer.poll(1.0)        # bloque CE thread au plus 1 s ; la boucle asyncio, elle, reste libre
+…
+91|            enveloppe = json.loads(msg.value())
+92|            # Ce qu'on envoie au navigateur : juste de quoi afficher une ligne (pas le payload complet).
+93|            texte = json.dumps({
+94|                "partition": msg.partition(),
+95|                "offset": msg.offset(),
+96|                "event_type": enveloppe["event_type"],
+97|                "event_time": enveloppe["event_time"],
+98|            })</pre>
+  <p><code>msg.value()</code> = l'enveloppe JSON écrite par le producer ; <code>msg.partition()</code> / <code>msg.offset()</code> = où le message est rangé dans Kafka.</p>
+</template>
+
+<template id="n-nav" data-c="#10b981">
+  <h3>🖥️ Les onglets (le navigateur)</h3>
+  <p>Chaque onglet ouvre <b>un</b> WebSocket vers le backend. Il ne sait même pas que Kafka existe. Côté JS (on l'écrira à l'étape 5 de A2) :</p>
+  <pre class="json language-javascript">const ws = new WebSocket("ws://127.0.0.1:8000/ws");   // → FastAPI appelle connexion(ws) côté Python
+ws.onmessage = (e) =&gt; {                              // ← reçoit ce que diffuseur envoie (ligne 117)
+  const evt = JSON.parse(e.data);                     // le texte fabriqué ligne 93
+  console.log(evt.partition, evt.offset, evt.event_type);
+};</pre>
+  <h4>Ce que le backend affiche quand un onglet s'ouvre puis se ferme</h4>
+  <p class="ou-fichier">📍 api.py, connexion()</p><pre class="json code-l code-api" data-hl="159,167">140|    await ws.accept()                       # le « 101 Switching Protocols »
+158|    onglets.add(ws)
+159|    print(f"[ws] onglet connecté ({len(onglets)} ouvert(s))")
+…
+166|        onglets.discard(ws)
+167|        print(f"[ws] onglet fermé ({len(onglets)} ouvert(s))")</pre>
+  <pre class="json">[ws] onglet connecté (1 ouvert(s))
+[ws] onglet fermé (0 ouvert(s))</pre>
+  <table>
+    <tr><th>Onglets ouverts</th><th>Consumers Kafka</th><th>Appels de <code>connexion()</code> en cours</th><th>Éléments dans <code>onglets</code></th></tr>
+    <tr><td>0</td><td>1</td><td>0</td><td>0 (le thread Kafka lit quand même)</td></tr>
+    <tr><td>6</td><td>1</td><td>3</td><td>3</td></tr>
+    <tr><td>57</td><td>1</td><td>50</td><td>50</td></tr>
+  </table>
+  <p>Pour tester sans page web : <code>python -m websockets ws://127.0.0.1:8000/ws</code> joue le rôle d'un onglet dans le terminal.</p>
+</template>
+
+<template id="m-proc" data-c="#334155">
+  <h3>⚙️ Processus et threads</h3>
+  <table>
+    <tr><td><b>Processus</b></td><td>un programme en cours d'exécution, avec <b>sa propre mémoire</b>. Deux processus ne partagent pas leurs variables. <code>uvicorn api:app</code> = 1 processus.</td></tr>
+    <tr><td><b>Thread</b></td><td>un fil d'exécution <b>à l'intérieur</b> d'un processus : une suite d'instructions exécutées l'une après l'autre.
+      Un processus naît avec un thread (le thread principal) et peut en créer d'autres. Tous les threads d'un processus <b>partagent la même mémoire</b>
+      (c'est pour ça que <code>onglets</code> et <code>arret</code> sont visibles des deux côtés).</td></tr>
+  </table>
+  <h4>Notre backend</h4>
+  <pre class="json">processus uvicorn  (1 seul)
+├── THREAD PRINCIPAL (boucle asyncio)
+│     ├── lifespan()               en pause sur yield
+│     ├── diffuseur()              ②  lancé par create_task, au démarrage
+│     ├── connexion(ws) onglet 1   ③  lancé par FastAPI quand l'onglet 1 se connecte
+│     └── connexion(ws) onglet 2   ③  lancé par FastAPI quand l'onglet 2 se connecte
+└── THREAD KAFKA
+      └── lire_kafka()             ①  lancé par thread.start(), au démarrage</pre>
+  <h4>Pourquoi PHP n'a jamais ce problème</h4>
+  <p>Avec Apache prefork ou PHP-FPM, un <b>groupe de processus</b> (workers) est lancé à l'avance ; chaque requête est traitée par un worker libre, qui exécute
+    le script depuis le début puis <b>efface tout</b>. Deux requêtes simultanées = deux workers isolés : on n'a jamais à penser « aux autres onglets ».
+    Mais du coup, impossible de garder une liste d'onglets connectés en mémoire : c'est pour ça que le PHP classique est mal adapté aux WebSockets.</p>
+  <h4>Asynchrone ou plusieurs processus ?</h4>
+  <table>
+    <tr><th>Pour gérer…</th><th>on utilise</th></tr>
+    <tr><td>beaucoup de connexions qui <b>attendent</b> (réseau, base)</td><td>l'asynchrone : un thread, plein de <code>await</code></td></tr>
+    <tr><td>plusieurs <b>cœurs CPU</b> (une boucle asyncio n'en utilise qu'un)</td><td>plusieurs processus (<code>--workers</code>, gunicorn, pm2)</td></tr>
+    <tr><td>du code synchrone (PHP, Flask, Django classique)</td><td>plusieurs processus, faute de mieux</td></tr>
+  </table>
+</template>
+
+<template id="m-th-kafka" data-c="#f97316">
+  <h3>🧵 Le thread Kafka</h3>
+  <p>Un thread créé par nous, dans <code>lifespan()</code>. Il n'exécute qu'<b>une</b> fonction : <code>lire_kafka(loop, file)</code>.</p>
+  <p class="ou-fichier">📍 sa naissance : api.py, lignes 131–132</p><pre class="json code-l code-api" data-hl="131,132">121|    thread = threading.Thread(target=lire_kafka, args=(loop, file), name="kafka", daemon=True)
+132|    thread.start()</pre>
+  <p class="ou-fichier">📍 sa vie : la boucle de lire_kafka</p><pre class="json code-l code-api" data-hl="84,85">74|        while not arret.is_set():
+85|            msg = consumer.poll(1.0)        # bloque CE thread au plus 1 s ; la boucle asyncio, elle, reste libre</pre>
+  <ul>
+    <li>Il peut <b>bloquer</b> autant qu'il veut sur <code>poll()</code> : personne n'attend après lui.</li>
+    <li>Il ne touche <b>jamais</b> directement à la file ni aux onglets : il passe par <code>loop.call_soon_threadsafe</code> (le pont, ligne 102).</li>
+    <li>Python ne permet pas de <b>tuer</b> un thread de l'extérieur : c'est lui qui vérifie <code>arret.is_set()</code> à chaque tour (ligne 84).</li>
+  </ul>
+  <button class="voir" style="--c:var(--orange)" onclick="ouvrir('p-thread')">threading.Thread en détail</button>
+  <button class="voir" style="--c:var(--red)" onclick="ouvrir('n-arret')">arret (threading.Event)</button>
+  <button class="voir" style="--c:var(--orange)" onclick="ouvrir('n-lire')">le code de lire_kafka()</button>
+</template>
+
+<template id="m-th-principal" data-c="#0ea5e9">
+  <h3>🧵 Le thread principal et sa boucle asyncio</h3>
+  <p>Le thread avec lequel le processus est né (on ne le crée nulle part). uvicorn y fait tourner la <b>boucle asyncio</b> : un objet qui tient une liste de fonctions <code>async</code>
+    en cours, en fait avancer une jusqu'à son prochain <code>await</code>, puis passe à la suivante.</p>
+  <p>Y tournent : <code>lifespan</code> (en pause), <b>② diffuseur</b> et <b>③ un connexion par onglet</b>. Les <code>await</code> où chacun rend la main :</p>
+  <p class="ou-fichier">📍 api.py : les points où la boucle peut passer à quelqu'un d'autre</p><pre class="json code-l code-api" data-hl="114,117,157,162">104|        texte = await file.get()            # attend un message SANS bloquer : la boucle sert les onglets en attendant
+…
+117|                await ws.send_text(texte)
+…
+157|    await ws.accept()                       # le « 101 Switching Protocols »
+…
+162|            await ws.receive_text()         # attend que l'onglet parle ou se ferme (on n'utilise pas encore ce qu'il dit)</pre>
+  <div class="alerte" style="--c:var(--red)"><b>Règle d'or :</b> rien ne doit bloquer dans ce thread. Un seul appel bloquant (<code>poll()</code>, <code>time.sleep()</code>,
+    une requête HTTP synchrone…) fige tous les onglets en même temps.</div>
+  <button class="voir" style="--c:var(--sky)" onclick="ouvrir('p-asyncio')">asyncio et la boucle</button>
+  <button class="voir" style="--c:var(--sky)" onclick="ouvrir('m-demo')">les démos</button>
+</template>
+
+<template id="n-lire" data-c="#f97316">
+  <h3>① <code>lire_kafka(loop, file)</code> — la seule fonction du thread Kafka</h3>
+  <p><b>Ce qu'elle fait :</b> lit Kafka sans arrêt et envoie au thread principal chaque message qui arrive. Même boucle que <code>test-terminal.py</code>, mais au lieu de <code>print</code>,
+    elle dépose un texte dans la file.</p>
+  <p class="ou-fichier">📍 api.py, lignes 71–105 (docstring 72–74 masquée) · appelée par le thread Kafka au thread.start() de lifespan</p><pre class="json code-l code-api" data-hl="71,84,85,91,93,102,104">61|def lire_kafka(loop: asyncio.AbstractEventLoop, file: asyncio.Queue) -&gt; None:
+…
+75|    consumer = Consumer({
+76|        "bootstrap.servers": "localhost:9092",
+77|        "group.id": "dashboard",            # le même groupe que la version terminal : ne pas lancer les deux en même temps
+78|        "auto.offset.reset": "latest",      # le direct : seulement les messages qui arrivent après le démarrage
+79|        "enable.auto.commit": False,        # pas de commit : un affichage n'a rien à rattraper
+80|    })
+81|    consumer.subscribe([TOPIC])
+82|    print("[kafka] abonné à", TOPIC)
+83|    try:
+84|        while not arret.is_set():
+85|            msg = consumer.poll(1.0)        # bloque CE thread au plus 1 s ; la boucle asyncio, elle, reste libre
+86|            if msg is None:
+87|                continue
+88|            if msg.error():
+89|                print("[kafka] ERREUR", msg.error())
+90|                continue
+91|            enveloppe = json.loads(msg.value())
+92|            # Ce qu'on envoie au navigateur : juste de quoi afficher une ligne (pas le payload complet).
+93|            texte = json.dumps({
+94|                "partition": msg.partition(),
+95|                "offset": msg.offset(),
+96|                "event_type": enveloppe["event_type"],
+97|                "event_time": enveloppe["event_time"],
+98|            })
+99|            # LE PONT. On est dans le thread Kafka : on n'a pas le droit de toucher directement à la file asyncio
+100|            # (elle appartient au thread principal). call_soon_threadsafe demande à la boucle d'exécuter
+101|            # file.put_nowait(texte) elle-même, dès qu'elle a la main.
+102|            loop.call_soon_threadsafe(file.put_nowait, texte)
+103|    finally:
+104|        consumer.close()                    # quitte le groupe tout de suite (pas d'attente de 45 s)
+105|        print("[kafka] consumer fermé")</pre><p class="legende-hl"><i>ligne surlignée</i> = les lignes importantes, expliquées dessous.</p>
+  <table class="expl">
+    <tr><td>71</td><td>reçoit <code>loop</code> (la boucle du thread principal) et <code>file</code> (la file) : donnés par <code>args=(loop, file)</code> ligne 131. C'est tout ce qu'il lui faut pour parler à l'autre thread.</td></tr>
+    <tr><td>84</td><td><code>while not arret.is_set()</code> au lieu de <code>while True</code> : Ctrl+C n'atteint pas ce thread, il faut un booléen pour lui dire de s'arrêter.</td></tr>
+    <tr><td>85</td><td><code>poll(1.0)</code> bloque <b>ce</b> thread jusqu'à 1 s. La boucle asyncio, dans l'autre thread, reste libre.</td></tr>
+    <tr><td>91</td><td><code>json.loads</code> : texte → dict, pour lire <code>event_type</code> et <code>event_time</code>.</td></tr>
+    <tr><td>93</td><td><code>json.dumps</code> : dict → texte. Un WebSocket transporte du texte ; on n'envoie que 4 champs.</td></tr>
+    <tr><td>102</td><td><b>le pont</b> : demande à la boucle de déposer le texte dans la file elle-même (partie 6).</td></tr>
+    <tr><td>104</td><td><code>finally</code> → <code>close()</code> : quitte le groupe tout de suite, sinon le broker attend 45 s avant de considérer le consumer parti.</td></tr>
+  </table>
+  <p>Exemple de texte envoyé : <code>{"partition": 3, "offset": 2152, "event_type": "app.bsky.feed.like.create", "event_time": "…"}</code></p>
+</template>
+
+<template id="n-file" data-c="#ec4899">
+  <h3>📥 <code>file</code> : la file d'attente entre les deux threads</h3>
+  <p>« File » au sens de <b>file d'attente</b> (queue), pas de fichier. On ajoute à la fin, on retire au début : <b>premier entré, premier sorti</b>
+    (l'inverse d'une pile, où le dernier posé repart le premier). Elle contient des <b>textes</b> (les messages résumés), pas des fonctions.</p>
+  <pre class="json">thread Kafka ── dépose ──►  [ texte3 | texte2 | texte1 ]  ── retire ──► diffuseur ──► onglets
+                            entrée (fin)        sortie (début)</pre>
+  <h4>Sa vie en 3 lignes de api.py</h4>
+  <p class="ou-fichier">① créée au démarrage, dans lifespan (thread principal)</p><pre class="json code-l code-api" data-hl="129">119|    file: asyncio.Queue = asyncio.Queue()   # le pont entre le thread Kafka et la boucle</pre>
+  <p class="ou-fichier">② donnée au thread Kafka (et ligne 130 à diffuseur)</p><pre class="json code-l code-api" data-hl="131">121|    thread = threading.Thread(target=lire_kafka, args=(loop, file), name="kafka", daemon=True)</pre>
+  <p class="ou-fichier">③ remplie par le thread Kafka… via la boucle (le pont)</p><pre class="json code-l code-api" data-hl="102">92|            loop.call_soon_threadsafe(file.put_nowait, texte)</pre>
+  <p class="ou-fichier">④ vidée par diffuseur (thread principal)</p><pre class="json code-l code-api" data-hl="114">104|        texte = await file.get()            # attend un message SANS bloquer : la boucle sert les onglets en attendant</pre>
+  <h4>La ligne 129, morceau par morceau</h4>
+  <pre class="json">file   :   asyncio.Queue   =   asyncio.Queue()
+ ①              ②                    ③
+① le nom de la variable
+② une annotation de type (documentation, Python ne vérifie rien)
+③ crée la file vide          → revient exactement à : file = asyncio.Queue()</pre>
+  <h4>Les deux méthodes utilisées</h4>
+  <pre class="json language-python">file.put_nowait("msg A")     # dépose à la fin, tout de suite (no wait)  → [A]
+file.put_nowait("msg B")     #                                          → [A, B]
+texte = await file.get()     # retire le premier : "msg A"               → [B]
+                             # file vide ? attend SANS bloquer : la boucle sert les onglets</pre>
+  <div class="alerte" style="--c:var(--pink)"><b>Pourquoi une file plutôt qu'un envoi direct ?</b> Si 3 messages arrivent pendant que <code>diffuseur</code> envoie encore le premier,
+    les 2 autres <b>attendent leur tour</b>, dans l'ordre : rien n'est perdu. Et un seul endroit envoie → jamais deux <code>send_text</code> en même temps sur le même WebSocket.</div>
+</template>
+
+<template id="n-arret" data-c="#ef4444">
+  <h3>🚩 <code>arret = threading.Event()</code></h3>
+  <p class="ou-fichier">📍 créé ligne 67 (lecture du fichier) · lu ligne 84 (thread Kafka) · passé à True ligne 134 (lifespan, à l'arrêt)</p>
+  <p>Un <code>Event</code> est un objet qui contient <b>un seul booléen</b>, à <code>False</code> au départ. (On l'appelle souvent un « drapeau » : baissé = False, levé = True.)</p>
+  <pre class="json language-python">arret = threading.Event()   # crée l'objet ; dedans : False   (ne lance AUCUN thread)
+arret.set()                 # met le booléen à True
+arret.is_set()              # lit le booléen : True ou False
+
+# revient à peu près à :
+arret = False ; arret = True ; if arret: ...</pre>
+  <h4>À quoi il sert</h4>
+  <pre class="json">le thread Kafka boucle : is_set() → False, poll… is_set() → False, poll…
+Ctrl+C → lifespan fait arret.set()
+au tour suivant (moins d'1 s plus tard) : is_set() → True → sortie de boucle → finally → consumer.close()</pre>
+  <p><b>Pourquoi ce détour ?</b> Python ne permet pas de tuer un thread depuis l'extérieur : le thread doit vérifier lui-même, à chaque tour, s'il doit s'arrêter.</p>
+  <p><b>Pourquoi un Event plutôt qu'un <code>arret = False</code> global ?</b> Ça marcherait aussi, mais il faudrait <code>global arret</code> dans la fonction qui le modifie ;
+    l'Event est l'outil prévu pour partager un booléen entre threads, et tout le monde le reconnaît.</p>
+</template>
+
+<template id="n-life" data-c="#8b5cf6">
+  <h3>🟢 <code>lifespan()</code> : démarrage et arrêt du serveur</h3>
+  <p><b>Ce qu'elle fait :</b> au démarrage, crée la file et lance ② et ① ; puis se met en pause ; au Ctrl+C, arrête proprement ① et ②.</p>
+  <p class="ou-fichier">📍 api.py, lignes 125–136 · appelée par FastAPI</p><pre class="json code-l code-api" data-hl="128,129,130,131,132,133,134,135,136">115|@asynccontextmanager
+126|async def lifespan(app: FastAPI):
+127|    """Ce qui se passe au démarrage (avant yield) et à l'arrêt (après yield) du serveur."""
+128|    loop = asyncio.get_running_loop()       # la boucle asyncio du thread principal
+129|    file: asyncio.Queue = asyncio.Queue()   # le pont entre le thread Kafka et la boucle
+130|    tache = asyncio.create_task(diffuseur(file))
+131|    thread = threading.Thread(target=lire_kafka, args=(loop, file), name="kafka", daemon=True)
+132|    thread.start()
+133|    yield                                   # ← le serveur tourne ici
+134|    arret.set()                             # Ctrl+C : on prévient le thread Kafka…
+135|    thread.join(timeout=5)                  # …et on attend qu'il ait fermé son consumer (au plus 5 s)
+136|    tache.cancel()</pre><p class="legende-hl"><i>ligne surlignée</i> = les lignes importantes, expliquées dessous.</p>
+  <table class="expl">
+    <tr><td>128</td><td><code>get_running_loop()</code> : « donne-moi la boucle qui tourne » (créée par uvicorn). <code>loop</code> <b>est</b> la boucle, pas le module <code>asyncio</code>.</td></tr>
+    <tr><td>129</td><td>crée la file vide.</td></tr>
+    <tr><td>130</td><td><code>diffuseur(file)</code> seul n'exécute rien ; <code>create_task</code> le confie à la boucle, en fond, <b>sans attendre</b>. <code>tache</code> = la poignée pour l'arrêter.</td></tr>
+    <tr><td>131</td><td><b>décrit</b> le thread : « exécute <code>lire_kafka(loop, file)</code> ». Rien ne tourne encore. <code>daemon=True</code> : Python ne l'attendra pas pour quitter.</td></tr>
+    <tr><td>132</td><td><b>démarre</b> le thread Kafka.</td></tr>
+    <tr><td>133</td><td><code>yield</code> : pause. Tout le temps où le serveur tourne, lifespan est arrêtée ici.</td></tr>
+    <tr><td>134</td><td>Ctrl+C : le booléen <code>arret</code> passe à True → le thread Kafka sortira de sa boucle au tour suivant.</td></tr>
+    <tr><td>135</td><td>attend la fin du thread Kafka (5 s au plus).</td></tr>
+    <tr><td>136</td><td>arrête <code>diffuseur</code>.</td></tr>
+  </table>
+  <h4>Comment FastAPI sait qu'il doit l'appeler</h4>
+  <p class="ou-fichier">📍 api.py, ligne 141</p><pre class="json code-l code-api" data-hl="141">131|app = FastAPI(lifespan=lifespan)</pre>
+  <p><code>lifespan</code> sans parenthèses : on <b>donne</b> la fonction, FastAPI l'appellera lui-même.</p>
+  <div class="alerte" style="--c:var(--violet)"><b>Pourquoi pas <code>await diffuseur(file)</code> ligne 130 ?</b> <code>await</code> = « attends que ce soit fini ». <code>diffuseur</code> est une boucle infinie :
+    lifespan resterait coincée là, le thread Kafka ne serait jamais lancé, le serveur ne démarrerait jamais.</div>
+</template>
+
+<template id="n-diff" data-c="#0ea5e9">
+  <h3>② <code>diffuseur(file)</code> : de la file vers tous les onglets</h3>
+  <p><b>Ce qu'il fait :</b> se déclenche à chaque nouveau message dans la file et l'envoie à tous les onglets ouverts. Entre deux messages, il dort.</p>
+  <p class="ou-fichier">📍 api.py, lignes 109–119 (docstring 110–112 masquée) · thread principal</p><pre class="json code-l code-api" data-hl="114,115,117,119">99|async def diffuseur(file: asyncio.Queue) -&gt; None:
+…
+113|    while True:
+114|        texte = await file.get()            # attend un message SANS bloquer : la boucle sert les onglets en attendant
+115|        for ws in list(onglets):            # list() : copie, car `onglets` peut changer pendant les await
+116|            try:
+117|                await ws.send_text(texte)
+118|            except Exception:               # onglet fermé brutalement entre-temps : on l'oublie
+119|                onglets.discard(ws)</pre><p class="legende-hl"><i>ligne surlignée</i> = les lignes importantes, expliquées dessous.</p>
+  <table class="expl">
+    <tr><td>114</td><td><code>await file.get()</code> ne vérifie pas la file en boucle : diffuseur <b>s'endort</b>, et la boucle le <b>réveille</b> quand un texte est déposé. Pendant ce temps, la boucle s'occupe des onglets.</td></tr>
+    <tr><td>115</td><td><code>list(onglets)</code> : une copie. Pendant les <code>await</code>, un onglet peut arriver ou partir ; parcourir le set pendant qu'il change lève
+      <code>RuntimeError: Set changed size during iteration</code>.</td></tr>
+    <tr><td>117</td><td>envoie le texte à cet onglet → côté navigateur, <code>ws.onmessage</code> se déclenche.</td></tr>
+    <tr><td>119</td><td>l'envoi a échoué (onglet fermé sans prévenir) : on l'oublie et on continue avec les autres.</td></tr>
+  </table>
+  <h4>Qui le lance</h4>
+  <p class="ou-fichier">📍 api.py, ligne 130, dans lifespan</p><pre class="json code-l code-api" data-hl="130">120|    tache = asyncio.create_task(diffuseur(file))</pre>
+  <p>On ne voit jamais <code>diffuseur()</code> appelé « normalement » : c'est <code>create_task</code> qui le confie à la boucle au démarrage. Il tourne jusqu'au <code>tache.cancel()</code> de la ligne 136.</p>
+</template>
+
+<template id="n-set" data-c="#0284c7">
+  <h3>📋 <code>onglets</code> : l'ensemble des onglets ouverts</h3>
+  <p>Un <code>set</code>, c'est comme <code>Set</code> en JS : une collection <b>sans ordre</b> et <b>sans doublon</b>. Il contient les objets <code>ws</code> des onglets ouverts.</p>
+  <p class="ou-fichier">① créé une fois, à la lecture du fichier</p><pre class="json code-l code-api" data-hl="63">52|# Les onglets connectés. Partagé par tout le processus : c'est pour ça qu'on reste à 1 processus (pas de --workers).
+63|onglets: set[WebSocket] = set()</pre>
+  <p class="ou-fichier">② un onglet arrive → connexion l'ajoute</p><pre class="json code-l code-api" data-hl="158">141|    onglets.add(ws)</pre>
+  <p class="ou-fichier">③ un onglet part → connexion le retire</p><pre class="json code-l code-api" data-hl="166">149|        onglets.discard(ws)</pre>
+  <p class="ou-fichier">④ diffuseur le parcourt pour envoyer (et retire les onglets morts)</p><pre class="json code-l code-api" data-hl="115,119">105|        for ws in list(onglets):            # list() : copie, car `onglets` peut changer pendant les await
+116|            try:
+117|                await ws.send_text(texte)
+118|            except Exception:               # onglet fermé brutalement entre-temps : on l'oublie
+119|                onglets.discard(ws)</pre>
+  <pre class="json language-python">onglets.add(ws)        # ajoute (rien ne se passe s'il y est déjà)
+onglets.discard(ws)    # retire (pas d'erreur s'il n'y est pas ; .remove() en lèverait une)
+len(onglets)           # combien d'onglets ouverts</pre>
+  <p><code>: set[WebSocket]</code> est une annotation de type, non vérifiée : <code>onglets = set()</code> ferait exactement pareil.</p>
+  <div class="alerte" style="--c:#0284c7"><b>Pourquoi une variable globale ?</b> Partagée par tout le processus : chaque <code>connexion</code> y ajoute son onglet, <code>diffuseur</code> la parcourt.
+    Possible parce que tout vit dans <b>un seul processus</b> qui dure (impossible en PHP-FPM, où chaque requête repart de zéro).</div>
+</template>
+
+<template id="n-conn" data-c="#10b981">
+  <h3>③ <code>connexion(ws)</code> : la vie d'un onglet</h3>
+  <p><b>Ce qu'elle fait :</b> se déclenche quand un onglet s'ouvre, l'accepte et l'ajoute à <code>onglets</code> ; dort tant qu'il est ouvert ; le retire quand il se ferme.
+    Elle n'envoie <b>aucun</b> message Kafka (c'est diffuseur).</p>
+  <p class="ou-fichier">📍 api.py, lignes 154–167 (docstring 156 incluse) · appelée par FastAPI, une fois par onglet</p><pre class="json code-l code-api" data-hl="154,157,158,162,163,166">137|@app.websocket("/ws")
+155|async def connexion(ws: WebSocket) -&gt; None:
+156|    """Appelée une fois par onglet. Reste « vivante » tant que l'onglet est ouvert."""
+157|    await ws.accept()                       # le « 101 Switching Protocols »
+158|    onglets.add(ws)
+159|    print(f"[ws] onglet connecté ({len(onglets)} ouvert(s))")
+160|    try:
+161|        while True:
+162|            await ws.receive_text()         # attend que l'onglet parle ou se ferme (on n'utilise pas encore ce qu'il dit)
+163|    except WebSocketDisconnect:
+164|        pass
+165|    finally:
+166|        onglets.discard(ws)
+167|        print(f"[ws] onglet fermé ({len(onglets)} ouvert(s))")</pre><p class="legende-hl"><i>ligne surlignée</i> = les lignes importantes, expliquées dessous.</p>
+  <table class="expl">
+    <tr><td>154</td><td>le décorateur range <code>connexion</code> sous <code>/ws</code> à la lecture du fichier ≈ <code>app.get('/ws', connexion)</code> en Express. Ensuite FastAPI l'appelle tout seul.</td></tr>
+    <tr><td>157</td><td><b>arrive</b> : le navigateur a envoyé <code>GET /ws</code> + <code>Upgrade: websocket</code> ; on répond <code>101 Switching Protocols</code>. Sans ça, l'onglet est refusé.</td></tr>
+    <tr><td>158</td><td>on le range dans <code>onglets</code> : à partir de maintenant, diffuseur lui envoie chaque message.</td></tr>
+    <tr><td>162</td><td><b>reste</b> : dort en attendant que l'onglet parle. Le <code>while True</code> est indispensable : si la fonction se terminait, FastAPI fermerait la connexion.</td></tr>
+    <tr><td>163</td><td><b>part</b> : quand l'onglet se ferme, <code>receive_text()</code> lève <code>WebSocketDisconnect</code> — c'est la ligne qui remarque la fermeture.</td></tr>
+    <tr><td>166</td><td><code>finally</code>, dans tous les cas : on le retire, diffuseur ne lui enverra plus rien.</td></tr>
+  </table>
+  <p><code>ws</code> = l'objet créé par FastAPI pour <b>cette</b> connexion. 3 onglets → 3 appels de <code>connexion</code>, chacun avec son <code>ws</code>, qui dorment en même temps.</p>
+</template>
+
+<template id="m-demo" data-c="#f97316">
+  <h3>🧪 Les démos : <code>await</code> contre <code>time.sleep</code> (11/12)</h3>
+  <h4>Démo 1 : <code>/tmp/demo_loop.py</code></h4>
+  <pre class="json language-python">import asyncio, time
+
+async def onglet(nom):
+    for i in range(3):
+        print(nom, i)
+        await asyncio.sleep(1)      # attend 1 s EN RENDANT LA MAIN à la boucle
+
+async def main():
+    debut = time.time()
+    await asyncio.gather(onglet("A"), onglet("B"))   # lance les deux ensemble
+    print(f"durée : {time.time() - debut:.1f} s")
+
+asyncio.run(main())                 # crée la boucle, exécute main(), ferme la boucle</pre>
+  <table>
+    <tr><th>Version</th><th>Sortie observée</th><th>Pourquoi</th></tr>
+    <tr><td><code>await asyncio.sleep(1)</code></td><td><code>A 0 · B 0 · A 1 · B 1 · A 2 · B 2</code><br><b>durée : 3.0 s</b></td>
+      <td>à chaque <code>await</code>, A rend la main et la boucle fait avancer B. Leurs attentes se <b>superposent</b>.</td></tr>
+    <tr><td><code>time.sleep(1)</code></td><td><code>A 0 · A 1 · A 2 · B 0 · B 1 · B 2</code><br><b>≈ 6 s</b> (la ligne de durée manquait dans la copie)</td>
+      <td>pas d'<code>await</code> : A fige le thread entier, B ne peut commencer qu'à la fin de A.</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--orange)"><b>Le lien :</b> <code>consumer.poll(1.0)</code> se comporte exactement comme <code>time.sleep(1)</code>. Et la boucle Kafka est <b>infinie</b> :
+    A ne finirait jamais, donc B (les onglets) ne commencerait jamais.</div>
+  <h4>Démo 2 (à lancer) : <code>/tmp/demo_blocage.py</code></h4>
+  <pre class="json language-python">import asyncio, time
+
+async def kafka():                   # = la boucle de lire_kafka() si on la mettait dans la boucle asyncio
+    while True:
+        time.sleep(1)                # = consumer.poll(1.0) : bloque, sans await
+        print("kafka : un message lu")
+
+async def connexion(nom):            # = connexion() : un onglet qui se connecte
+    print(f"onglet {nom} connecté")
+    while True:
+        await asyncio.sleep(1)       # = await ws.receive_text()
+
+async def main():
+    await asyncio.gather(kafka(), connexion("A"))
+
+asyncio.run(main())</pre>
+  <p>Question : est-ce que <code>onglet A connecté</code> s'affiche ? (Laisser tourner 5 s, puis Ctrl+C.)</p>
+</template>
+
+<template id="m-options" data-c="#f97316">
+  <h3>⚖️ Les 3 façons de mélanger <code>poll()</code> (bloquant) et FastAPI (async)</h3>
+  <table>
+    <tr><th>Option</th><th>Principe</th><th>Compromis</th></tr>
+    <tr><td><b>A. Un thread à part pour Kafka</b> ✅ choisi</td><td>la boucle <code>poll()</code> tourne dans son propre thread ; chaque message passe à la boucle asyncio par un pont</td>
+      <td>on garde <code>confluent_kafka</code> et le code qu'on connaît ; il faut un pont (<code>call_soon_threadsafe</code>)</td></tr>
+    <tr><td>B. <code>await asyncio.to_thread(consumer.poll, 1.0)</code></td><td>chaque <code>poll</code> part dans un thread d'un pool, et on <code>await</code> le résultat</td>
+      <td>plus court, mais un aller-retour vers le pool à chaque <code>poll</code>, et le consumer appelé depuis des threads qui changent</td></tr>
+    <tr><td>C. <code>aiokafka</code></td><td>une autre librairie Kafka, nativement async (<code>await consumer.getone()</code>)</td>
+      <td>une deuxième librairie à apprendre, alors que tout le projet est en <code>confluent_kafka</code></td></tr>
+  </table>
+  <p>A est le schéma classique : <b>un thread producteur</b> (la lecture Kafka), <b>une boucle consommatrice</b> (la diffusion), et une file entre les deux.</p>
+</template>
+
+<template id="m-pont" data-c="#ec4899">
+  <h3>🌉 Pourquoi pas <code>file.put_nowait(texte)</code> directement ?</h3>
+  <p>Ça marcherait <b>à moitié</b> — pire qu'une erreur. Concrètement :</p>
+  <ol>
+    <li>Quand il n'y a rien à faire, la boucle asyncio <b>dort</b> (elle attend un événement réseau ou une tâche prête).</li>
+    <li>Le thread Kafka dépose le texte dans la file <b>directement</b>.</li>
+    <li><b>Personne ne réveille la boucle</b> : elle ne sait pas qu'un texte est arrivé, <code>diffuseur</code> reste endormi.</li>
+    <li>Le message part plus tard, au prochain événement qui réveille la boucle par hasard.</li>
+  </ol>
+  <p>Résultat : des messages en retard, par paquets, au hasard. Aucune erreur, rien dans le terminal. Et en plus, <code>asyncio.Queue</code> n'est pas prévue pour être
+    modifiée par deux threads en même temps : son état interne peut devenir incohérent.</p>
+  <h4>Ce que fait <code>call_soon_threadsafe</code></h4>
+  <ol>
+    <li>ajoute « exécuter <code>file.put_nowait(texte)</code> » à la liste de choses à faire de la boucle, d'une façon sûre depuis un autre thread (<i>threadsafe</i>) ;</li>
+    <li><b>réveille</b> la boucle ;</li>
+    <li>la boucle exécute <code>file.put_nowait(texte)</code> <b>dans le thread principal</b> → la file n'est touchée que par un seul thread, et <code>diffuseur</code> se réveille tout de suite.</li>
+  </ol>
+</template>
+
+<template id="e1" data-c="#334155">
+  <h3>🚀 Étape 1 : <code>uvicorn api:app …</code></h3>
+  <ul>
+    <li><b>uvicorn</b> est le serveur (il gère les connexions réseau) ; <b>FastAPI</b> est le framework (routes, WebSocket, lifespan). uvicorn fait tourner l'appli FastAPI.</li>
+    <li>La commande crée <b>un processus</b>. Il naît avec son <b>thread principal</b> — on ne le crée nulle part dans le code, il existe tout seul.</li>
+    <li>uvicorn crée la <b>boucle asyncio</b> dans ce thread. (En Node, la boucle existe toujours, invisible ; en Python, il faut la créer, et c'est uvicorn qui le fait.)</li>
+    <li><code>api:app</code> = « dans le fichier <code>api.py</code>, prends la variable <code>app</code> ».</li>
+  </ul>
+</template>
+
+<template id="e2" data-c="#64748b">
+  <h3>📖 Étape 2 : Python lit <code>api.py</code> une fois, de haut en bas</h3>
+  <p>Pendant cette lecture, <b>rien de « notre » code ne tourne</b> : Python prépare.</p>
+  <table>
+    <tr><th>Ligne(s)</th><th>Ce qui se passe</th></tr>
+    <tr><td>47–54</td><td>les <code>import</code></td></tr>
+    <tr><td>57–67</td><td><code>TOPIC</code>, <code>onglets</code> (vide), <code>arret</code> (False) sont créés</td></tr>
+    <tr><td>71, 109</td><td><code>def lire_kafka</code>, <code>def diffuseur</code> : les fonctions sont <b>créées</b>, pas exécutées</td></tr>
+    <tr><td>125–126</td><td><code>@asynccontextmanager</code> prépare <code>lifespan</code> (ne l'exécute pas)</td></tr>
+    <tr><td>141</td><td><code>app = FastAPI(lifespan=lifespan)</code> crée l'appli et lui <b>donne</b> lifespan, sans parenthèses donc sans l'exécuter</td></tr>
+    <tr><td>154–155</td><td><code>@app.websocket("/ws")</code> range <code>connexion</code> sous <code>/ws</code> (ne l'exécute pas)</td></tr>
+  </table>
+  <p>À la fin, uvicorn récupère la variable <code>app</code>. Les décorateurs, eux, se sont bien exécutés (c'est leur rôle) ; ce sont <b>nos</b> fonctions qui attendent.</p>
+  <button class="voir" style="--c:var(--violet)" onclick="ouvrir('p-deco')">décorateur</button>
+  <button class="voir" style="--c:#64748b" onclick="ouvrir('p-def')">def ne lance rien</button>
+</template>
+
+<template id="e4" data-c="#0ea5e9">
+  <h3>🔁 Étape 4 : le serveur tourne</h3>
+  <p><code>lifespan</code> est en pause sur <code>yield</code>. Trois sortes de choses vivent en même temps :</p>
+  <table>
+    <tr><td><b>①</b> thread Kafka</td><td><code>lire_kafka</code> : poll → texte → <code>call_soon_threadsafe</code> → file, en boucle</td></tr>
+    <tr><td><b>②</b> thread principal</td><td><code>diffuseur</code> : dort sur <code>await file.get()</code>, se réveille, envoie à chaque onglet</td></tr>
+    <tr><td><b>③</b> thread principal</td><td><code>connexion(ws)</code> : FastAPI l'appelle <b>tout seul</b> à chaque onglet qui ouvre <code>/ws</code> (grâce au <code>@app.websocket</code>), et l'appel se range dans la boucle à côté de ②</td></tr>
+  </table>
+  <p>Un onglet ne peut se connecter qu'à partir de cette étape : avant le <code>yield</code>, le serveur n'accepte encore rien.</p>
+  <p>Avec 2 onglets : 2 threads, mais 4 choses qui tournent — ① dans le thread Kafka ; ② et deux ③ dans le thread principal.</p>
+</template>
+
+<template id="e5" data-c="#ef4444">
+  <h3>🛑 Étape 5 : Ctrl+C</h3>
+  <ol>
+    <li>uvicorn arrête d'accepter des connexions et ferme celles qui restent (au plus 2 s avec <code>--timeout-graceful-shutdown 2</code>).</li>
+    <li>FastAPI reprend <code>lifespan</code> <b>après le <code>yield</code></b> :
+      <ul>
+        <li><code>arret.set()</code> → au tour suivant (moins d'1 s), le thread Kafka voit <code>is_set() == True</code>, sort de sa boucle, passe dans <code>finally</code> : <code>consumer.close()</code> (il quitte le groupe tout de suite) ;</li>
+        <li><code>thread.join(timeout=5)</code> → on attend la fin du thread Kafka, 5 s au plus ;</li>
+        <li><code>tache.cancel()</code> → arrête <code>diffuseur</code>.</li>
+      </ul></li>
+    <li>Le processus se termine.</li>
+  </ol>
+</template>
+
+<template id="n-page" data-c="#14b8a6">
+  <h3>📄 <code>page()</code> : la route <code>GET /</code></h3>
+  <pre class="json language-python">PAGE = Path(__file__).parent / "static" / "index.html"
+
+@app.get("/")
+async def page() -&gt; FileResponse:
+    return FileResponse(PAGE)</pre>
+  <table>
+    <tr><td><code>Path(__file__).parent</code></td><td>le dossier de <code>api.py</code> : le chemin ne dépend pas du dossier où on lance uvicorn. <code>/</code> entre deux <code>Path</code> assemble un chemin.</td></tr>
+    <tr><td><code>@app.get("/")</code></td><td>comme <code>@app.websocket</code>, mais pour une requête HTTP classique ≈ <code>app.get('/', handler)</code> en Express.</td></tr>
+    <tr><td><code>FileResponse</code></td><td>renvoie le fichier tel quel, avec <code>Content-Type: text/html</code>. La connexion HTTP se termine ensuite.</td></tr>
+  </table>
+  <p>Ouvrir la page = <code>page()</code> 1 fois + <code>connexion()</code> 1 fois. F5 refait les deux.</p>
+</template>
+
+<template id="f-doc" data-c="#94a3b8">
+  <h3>Lignes 1–41 : la docstring</h3>
+  <p>Le texte entre <code>"""</code> en haut du fichier. Python le garde comme documentation du module mais ne l'exécute pas.
+    On y a mis : comment lancer, comment tester, l'<b>ordre d'exécution</b> en 5 étapes, et le <b>rappel sur les décorateurs</b>.</p>
+</template>
+
+<template id="f-glob" data-c="#64748b">
+  <h3>Lignes 42–57 : imports et variables globales</h3>
+  <p class="ou-fichier">exécutées une fois, quand uvicorn lit le fichier</p>
+  <pre class="json language-python">import asyncio                          # boucle, Queue, create_task (bibliothèque standard)
+import json                             # loads / dumps (standard)
+import threading                        # Thread, Event (standard)
+from contextlib import asynccontextmanager   # le décorateur de lifespan (standard)
+
+from confluent_kafka import Consumer    # pip : le client Kafka
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect   # pip : le framework web
+
+TOPIC = "bluesky.jetstream.v1"
+onglets: set[WebSocket] = set()         # les onglets connectés, partagé par tout le processus
+arret = threading.Event()               # booléen partagé, False au départ</pre>
+  <button class="voir" style="--c:#0284c7" onclick="ouvrir('n-set')">onglets</button>
+  <button class="voir" style="--c:var(--red)" onclick="ouvrir('n-arret')">arret</button>
+</template>
+
+<template id="f-app" data-c="#64748b">
+  <h3>Lignes 129–131 : <code>app = FastAPI(lifespan=lifespan)</code></h3>
+  <ul>
+    <li>Crée l'application. C'est cet objet <code>app</code> que uvicorn cherche avec <code>uvicorn api:app</code>.</li>
+    <li><code>lifespan</code> est passée <b>sans parenthèses</b> : on donne la fonction à FastAPI, qui l'appellera lui-même au démarrage et à l'arrêt.
+      Comme <code>button.addEventListener("click", maFonction)</code> en JS.</li>
+  </ul>
+</template>
+
+<template id="p-deco" data-c="#8b5cf6">
+  <h3>🎀 Les décorateurs</h3>
+  <pre class="json language-python">@enregistrer
+def connexion():
+    ...
+# est exactement équivalent à :
+def connexion():
+    ...
+connexion = enregistrer(connexion)    # on DONNE la fonction (sans parenthèses), on ne l'exécute pas</pre>
+  <ul>
+    <li>Le <b>décorateur</b>, c'est ce qui suit le <code>@</code> (<code>enregistrer</code>). La fonction en dessous est une fonction normale, dite <b>décorée</b>.</li>
+    <li>Le décorateur s'exécute <b>tout de suite</b>, quand Python lit le <code>def</code>. La fonction décorée, <b>non</b> : elle sera appelée plus tard, par quelqu'un d'autre.</li>
+    <li>En général, le décorateur sert à <b>ranger</b> la fonction quelque part (une table de routes…).</li>
+  </ul>
+  <h4>La démo (11/12) : <code>/tmp/deco.py</code></h4>
+  <pre class="json language-python">def enregistrer(f):
+    print("enregistrer a reçu :", f.__name__)
+    return f
+
+@enregistrer
+def connexion():
+    print("connexion s'exécute")</pre>
+  <p>Sortie : <b>une seule ligne</b>, <code>enregistrer a reçu : connexion</code>. Personne n'a écrit <code>connexion()</code>, donc <code>connexion</code> ne s'exécute pas.
+    En ajoutant <code>connexion()</code> à la fin du fichier, la 2ᵉ ligne apparaît.</p>
+  <h4>Dans <code>api.py</code></h4>
+  <table>
+    <tr><th>Décorateur</th><th>D'où il vient</th><th>Fonction décorée</th><th>Ce qu'il fait</th></tr>
+    <tr><td><code>@asynccontextmanager</code></td><td><code>contextlib</code> (standard)</td><td><code>lifespan</code></td><td>en fait un bloc « avant <code>yield</code> / après <code>yield</code> »</td></tr>
+    <tr><td><code>@app.websocket("/ws")</code></td><td>l'objet <code>app</code> (FastAPI)</td><td><code>connexion</code></td><td>la range sous la route <code>/ws</code> ≈ <code>app.get('/ws', connexion)</code> en Express</td></tr>
+  </table>
+</template>
+
+<template id="p-def" data-c="#64748b">
+  <h3>📝 <code>def</code> crée une fonction, il ne l'exécute pas</h3>
+  <pre class="json language-python">def bonjour():          # crée la fonction et la range sous le nom "bonjour" — rien ne s'affiche
+    print("bonjour !")
+
+bonjour                 # la fonction elle-même (un objet) — rien ne s'affiche
+bonjour()               # avec parenthèses : l'EXÉCUTE → "bonjour !"</pre>
+  <p>Comme <code>function bonjour() {…}</code> en JS. Dans <code>api.py</code>, <b>on n'écrit jamais</b> <code>lire_kafka()</code>, <code>lifespan()</code> ni <code>connexion()</code> avec
+    parenthèses : on les <b>donne</b> (<code>target=lire_kafka</code>, <code>lifespan=lifespan</code>, <code>@app.websocket</code>), et ce sont le thread / FastAPI qui les appellent.</p>
+</template>
+
+<template id="p-asyncio" data-c="#0ea5e9">
+  <h3>🔄 <code>asyncio</code> et la boucle</h3>
+  <table>
+    <tr><td><b><code>asyncio</code></b></td><td>un <b>module</b> de la bibliothèque standard (rien à installer) : la boîte à outils de l'asynchrone (<code>async</code> / <code>await</code>, comme en JS).</td></tr>
+    <tr><td><b>la boucle</b> (<code>loop</code>)</td><td>ni un processus, ni un thread, ni une fonction : <b>un objet Python</b> qui vit dans le thread principal. Dedans, une boucle
+      <code>while True</code> qui tient la liste des fonctions <code>async</code> en cours : elle en fait avancer une jusqu'à un <code>await</code> qui doit attendre, passe à la suivante,
+      revient quand l'attente est finie.</td></tr>
+  </table>
+  <p><b>Différence avec JS</b> : en Node ou dans le navigateur, la boucle existe toujours, invisible. En Python, il faut la <b>créer</b> : <code>asyncio.run(main())</code> dans
+    une démo, uvicorn pour notre serveur. <code>asyncio.get_running_loop()</code> sert juste à la <b>récupérer</b>.</p>
+  <button class="voir" style="--c:var(--orange)" onclick="ouvrir('m-demo')">voir la démo A / B</button>
+</template>
+
+<template id="p-await" data-c="#0ea5e9">
+  <h3>⏸️ <code>await</code> = « j'attends, et pendant ce temps je rends la main »</h3>
+  <p>À un <code>await</code>, la fonction se met en pause et la boucle s'occupe des autres. Quand l'attente est finie, la boucle la reprend là où elle en était.</p>
+  <table>
+    <tr><th>Dans api.py</th><th>Ce qu'on attend</th></tr>
+    <tr><td><code>await file.get()</code></td><td>qu'un texte arrive dans la file</td></tr>
+    <tr><td><code>await ws.send_text(texte)</code></td><td>que l'envoi réseau se fasse</td></tr>
+    <tr><td><code>await ws.receive_text()</code></td><td>que l'onglet parle ou se ferme</td></tr>
+    <tr><td><code>await ws.accept()</code></td><td>que le <code>101</code> soit envoyé</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--red)">Un appel <b>sans</b> <code>await</code> qui attend (<code>time.sleep</code>, <code>poll</code>) ne rend pas la main : il fige tout le thread.</div>
+</template>
+
+<template id="p-task" data-c="#0ea5e9">
+  <h3>🎬 <code>asyncio.create_task(…)</code></h3>
+  <p><b>Piège :</b> en Python, appeler une fonction <code>async</code> <b>n'exécute rien</b>. (En JS, si : l'appel démarre la fonction et renvoie une Promise.)</p>
+  <pre class="json language-python">diffuseur(file)                               # crée juste un objet « exécution de diffuseur, prête à démarrer »
+
+tache = asyncio.create_task(diffuseur(file))  # la confie à la boucle : « fais-la tourner en fond »
+#  ③            ②               ①              ① prépare  ② confie à la boucle  ③ poignée pour tache.cancel()</pre>
+  <table>
+    <tr><th>Écriture</th><th>Effet</th><th>Pour diffuseur (boucle infinie)</th></tr>
+    <tr><td><code>diffuseur(file)</code></td><td>rien ne tourne</td><td>❌ rien n'est jamais envoyé</td></tr>
+    <tr><td><code>await diffuseur(file)</code></td><td>exécute et <b>attend la fin</b></td><td>❌ lifespan bloquée pour toujours</td></tr>
+    <tr><td><code>create_task(diffuseur(file))</code></td><td>exécute <b>en fond</b>, n'attend pas</td><td>✅ lifespan continue, diffuseur tourne</td></tr>
+  </table>
+</template>
+
+<template id="p-yield" data-c="#8b5cf6">
+  <h3>✂️ <code>yield</code> dans <code>lifespan</code></h3>
+  <p>Ici, <code>yield</code> veut dire : « <b>pause ici, rends la main à FastAPI</b> ». Ce n'est pas « bloquer jusqu'à la fin ».</p>
+  <pre class="json language-python">@asynccontextmanager
+async def lifespan(app):
+    # MORCEAU 1 : exécuté au démarrage du serveur
+    ...
+    yield              # ← pause. FastAPI reprend la main et fait tourner le serveur.
+    # MORCEAU 2 : exécuté à l'arrêt (Ctrl+C), quand FastAPI revient ici
+    ...</pre>
+  <p>Entre les deux, <code>lifespan</code> ne tourne pas : elle attend. C'est <code>@asynccontextmanager</code> qui transforme la fonction en ce bloc « avant / après ».</p>
+</template>
+
+<template id="p-thread" data-c="#f97316">
+  <h3>🧵 <code>threading.Thread(target=…, args=…).start()</code></h3>
+  <pre class="json language-python">thread = threading.Thread(target=lire_kafka, args=(loop, file), name="kafka", daemon=True)   # 1. DÉCRIT le thread
+thread.start()                                                                                 # 2. le DÉMARRE
+# → le nouveau thread exécute lire_kafka(loop, file), en parallèle du reste</pre>
+  <table>
+    <tr><td><code>target=lire_kafka</code></td><td>la fonction à exécuter (sans parenthèses : on la donne)</td></tr>
+    <tr><td><code>args=(loop, file)</code></td><td>ses arguments. On ne « met pas le thread principal dedans » : on donne deux <b>objets</b> du thread principal pour pouvoir lui parler.</td></tr>
+    <tr><td><code>name="kafka"</code></td><td>un nom, visible dans les outils de debug</td></tr>
+    <tr><td><code>daemon=True</code></td><td>Python n'attend pas ce thread pour quitter</td></tr>
+    <tr><td><code>thread.join(timeout=5)</code></td><td>(à l'arrêt) attend que le thread ait fini, 5 s au plus</td></tr>
+  </table>
+  <p>Le même module <code>threading</code> fournit deux outils différents : <code>Thread</code> (un thread) et <code>Event</code> (le booléen <code>arret</code>, qui ne lance rien).</p>
+</template>
+
+<template id="p-annot" data-c="#475569">
+  <h3>🏷️ Les annotations de type</h3>
+  <pre class="json language-python">onglets: set[WebSocket] = set()            # variable annotée
+file: asyncio.Queue = asyncio.Queue()
+def lire_kafka(loop: asyncio.AbstractEventLoop, file: asyncio.Queue) -&gt; None:   # paramètres + retour</pre>
+  <p>Comme en TypeScript, mais <b>Python ne vérifie rien à l'exécution</b> : c'est de la documentation (et de l'aide pour l'éditeur). <code>-&gt; None</code> = « ne renvoie rien ».
+    Sans les annotations, le programme marche exactement pareil.</p>
+</template>
+
+<template id="p-json" data-c="#14b8a6">
+  <h3>🔁 <code>json.loads</code> / <code>json.dumps</code></h3>
+  <table>
+    <tr><th>Python</th><th>JS</th><th>Sens</th><th>Dans api.py</th></tr>
+    <tr><td><code>json.loads(texte)</code></td><td><code>JSON.parse</code></td><td>texte → dict</td><td>ligne 91 : lire l'enveloppe Kafka pour prendre <code>event_type</code></td></tr>
+    <tr><td><code>json.dumps(dict)</code></td><td><code>JSON.stringify</code></td><td>dict → texte</td><td>ligne 93 : fabriquer le texte envoyé aux onglets</td></tr>
+  </table>
+  <p>Le <b>s</b> final = <b>string</b> : <i>load string</i>, <i>dump string</i>.</p>
+</template>
+
+<script src="replier.js"></script>
+<script>
+  /* ---------- navbar ---------- */
+  document.addEventListener("click", e => {
+    const dd = document.getElementById("dd");
+    if (!dd.contains(e.target)) dd.classList.remove("open");
+  });
+  document.querySelectorAll('main pre[class*="language-"]').forEach(el => hljs.highlightElement(el));
+
+  /* ---------- modale : le contenu vient d'un <template id="…" data-c="couleur"> ---------- */
+  /* extraits de api.py : chaque ligne « 92|code » → numéro + code coloré ; data-hl = lignes surlignées ; « … » = lignes sautées */
+  function rendreCode(racine) {
+    racine.querySelectorAll("pre.code-api").forEach(pre => {
+      const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+      pre.innerHTML = pre.textContent.split("\n").map(l => {
+        const m = l.match(/^(\d+)\|(.*)$/);
+        if (!m) return '<span class="ln saut"><span class="num-l">⋮</span><span></span></span>';
+        const n = +m[1], c = hljs.highlight(m[2], {language: "python", ignoreIllegals: true}).value;
+        return `<span class="ln${hl.has(n) ? " hl" : ""}"><span class="num-l">${n}</span><span>${c || " "}</span></span>`;
+      }).join("");
+      pre.classList.add("hljs");
+    });
+  }
+  function ouvrir(id) {
+    const t = document.querySelector(`template#${id}`);   // le <template>, pas la case du schéma qui porte le même id
+    if (!t) return;
+    const corps = document.getElementById("m-corps");
+    corps.innerHTML = t.innerHTML;
+    rendreCode(corps);
+    corps.querySelectorAll('pre[class*="language-"]').forEach(el => hljs.highlightElement(el));
+    document.getElementById("m-boite").style.setProperty("--c", t.dataset.c || "var(--violet)");
+    document.getElementById("modale").classList.add("ouverte");
+    document.getElementById("modale").scrollTop = 0;
+  }
+  function fermer() { document.getElementById("modale").classList.remove("ouverte"); }
+  document.addEventListener("keydown", e => { if (e.key === "Escape") fermer(); });
+
+  /* ---------- les liens du schéma (SVG dessiné à partir de la position réelle des cases) ---------- */
+  const C = {orange:"#f97316", pink:"#ec4899", sky:"#0ea5e9", blue:"#0284c7", green:"#10b981", violet:"#8b5cf6", red:"#ef4444"};
+  const LIENS = [
+    // trajet d'un message
+    {de:"n-kafka", a:"n-lire", txt:"poll()",               c:C.orange, g:"flux"},
+    {de:"n-lire",  a:"n-file", txt:"call_soon_threadsafe", c:C.pink,   g:"flux"},
+    {de:"n-file",  a:"n-diff", txt:"await file.get()",     c:C.pink,   g:"flux"},
+    {de:"n-set",   a:"n-diff", txt:"for ws in onglets",    c:C.blue,   g:"flux"},
+    {de:"n-diff",  a:"n-nav",  txt:"send_text(texte)",     c:C.green,  g:"flux", oy2:-.28},
+    // un onglet arrive / part
+    {de:"n-nav",   a:"n-conn", txt:"ouvre /ws · ferme",    c:C.green,  g:"onglets", oy1:.28},
+    {de:"n-conn",  a:"n-set",  txt:"add / discard",        c:C.blue,   g:"onglets"},
+    // démarrage
+    {de:"n-life",  a:"n-file", txt:"Queue()",              c:C.violet, g:"demarrage"},
+    {de:"n-life",  a:"n-diff", txt:"create_task",          c:C.violet, g:"demarrage"},
+    {de:"n-life",  a:"n-lire", txt:"thread.start()",       c:C.violet, g:"demarrage", courbe:1},
+    // arrêt
+    {de:"n-life",  a:"n-lire", txt:"arret.set() → sortie de boucle", c:C.red, g:"arret", courbe:2},
+  ];
+  let groupe = "flux";
+  const schema = document.getElementById("schema");
+  const NS = "http://www.w3.org/2000/svg";
+
+  function ancre(r, cote, oy) {           // point d'accroche sur un bord de la case
+    const cy = r.top + r.height/2 + (oy||0)*r.height, cx = r.left + r.width/2;
+    return {droite:[r.right, cy], gauche:[r.left, cy], haut:[cx, r.top], bas:[cx, r.bottom]}[cote];
+  }
+  function dessiner() {
+    schema.querySelectorAll("svg.liens, .etiq").forEach(n => n.remove());
+    const base = schema.getBoundingClientRect();
+    if (window.innerWidth <= 980) return;  // écran étroit : les cases sont empilées, pas de traits
+    const svg = document.createElementNS(NS, "svg");
+    svg.classList.add("liens");
+    const defs = document.createElementNS(NS, "defs");
+    Object.entries(C).forEach(([k, v]) => {
+      defs.insertAdjacentHTML("beforeend",
+        `<marker id="fl-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${v}"/></marker>`);
+    });
+    svg.appendChild(defs);
+    LIENS.forEach((l, i) => {
+      if (groupe !== "tout" && l.g !== groupe && !l.force) return;
+      const A = document.getElementById(l.de).getBoundingClientRect(), B = document.getElementById(l.a).getBoundingClientRect();
+      const rel = r => ({left:r.left-base.left, right:r.right-base.left, top:r.top-base.top, bottom:r.bottom-base.top, width:r.width, height:r.height});
+      const a = rel(A), b = rel(B);
+      const dx = (b.left+b.width/2) - (a.left+a.width/2), dy = (b.top+b.height/2) - (a.top+a.height/2);
+      let p0, p3, c1, c2;
+      if (Math.abs(dx) > Math.abs(dy) * 0.6 || l.courbe) {          // liaison horizontale
+        p0 = ancre(a, dx > 0 ? "droite" : "gauche", l.oy1); p3 = ancre(b, dx > 0 ? "gauche" : "droite", l.oy2);
+        const m = (p3[0] - p0[0]) / 2;
+        c1 = [p0[0] + m, p0[1]]; c2 = [p3[0] - m, p3[1]];
+        if (l.courbe) {                                              // arc par-dessus le pont, pour ne pas traverser la file
+          const haut = l.courbe === 1 ? 90 : 25, oy = l.courbe === 1 ? -.25 : .3;   // 2 arcs différents : ils ne se superposent pas
+          p0 = ancre(a, "gauche", oy); p3 = ancre(b, "droite", oy);
+          c1 = [p0[0] - 80, p0[1] - haut]; c2 = [p3[0] + 80, p3[1] - haut];
+        }
+      } else {                                                       // liaison verticale
+        p0 = ancre(a, dy > 0 ? "bas" : "haut"); p3 = ancre(b, dy > 0 ? "haut" : "bas");
+        const m = (p3[1] - p0[1]) / 2;
+        c1 = [p0[0], p0[1] + m]; c2 = [p3[0], p3[1] - m];
+      }
+      const nom = Object.keys(C).find(k => C[k] === l.c);
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", `M${p0} C${c1} ${c2} ${p3}`);
+      path.setAttribute("stroke", l.c);
+      path.setAttribute("marker-end", `url(#fl-${nom})`);
+      if (l.g === "demarrage" || l.g === "arret") path.setAttribute("stroke-dasharray", "7 5");
+      path.dataset.de = l.de; path.dataset.a = l.a;
+      svg.appendChild(path);
+      // étiquette au milieu de la courbe (point de Bézier t = 0.5)
+      const mx = (p0[0] + 3*c1[0] + 3*c2[0] + p3[0]) / 8, my = (p0[1] + 3*c1[1] + 3*c2[1] + p3[1]) / 8;
+      const e = document.createElement("span");
+      e.className = "etiq"; e.textContent = l.txt; e.style.setProperty("--c", l.c);
+      e.style.left = mx + "px"; e.style.top = my + "px";
+      e.dataset.de = l.de; e.dataset.a = l.a;
+      schema.appendChild(e);
+    });
+    schema.appendChild(svg);
+  }
+
+  /* survol d'une case : on montre TOUS ses liens (même ceux des autres groupes), le reste pâlit */
+  schema.querySelectorAll(".noeud, .ext").forEach(n => {
+    n.addEventListener("mouseenter", () => {
+      const id = n.id;
+      LIENS.forEach(l => { l.force = (l.de === id || l.a === id); });
+      dessiner();
+      const voisins = new Set([id]);
+      LIENS.forEach(l => { if (l.force) { voisins.add(l.de); voisins.add(l.a); } });
+      schema.querySelectorAll(".noeud, .ext").forEach(m => { m.classList.toggle("relie", voisins.has(m.id) && m.id !== id); m.classList.toggle("pale", !voisins.has(m.id)); });
+      schema.querySelectorAll("svg.liens path, .etiq").forEach(p => {
+        const touche = p.dataset.de === id || p.dataset.a === id;
+        p.classList.toggle("pale", !touche); if (p.tagName === "path") p.classList.toggle("fort", touche);
+      });
+    });
+    n.addEventListener("mouseleave", () => {
+      LIENS.forEach(l => { l.force = false; });
+      schema.querySelectorAll(".noeud, .ext").forEach(m => m.classList.remove("relie", "pale"));
+      dessiner();
+    });
+  });
+
+  document.getElementById("filtres").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    groupe = b.dataset.g;
+    document.querySelectorAll("#filtres button").forEach(x => x.classList.toggle("on", x === b));
+    dessiner();
+  });
+  window.addEventListener("resize", dessiner);
+  window.addEventListener("load", dessiner);
+  document.addEventListener("click", e => { if (e.target.closest("h2, .barre-replier")) setTimeout(dessiner, 30); });
+  dessiner();
+</script>
+</body>
+</html>

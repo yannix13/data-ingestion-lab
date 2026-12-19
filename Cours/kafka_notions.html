@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kafka — les notions, reliées entre elles</title>
+<style>
+  :root {
+    --bg: #0f1420;
+    --bg2: #161d2e;
+    --card: #1b2438;
+    --line: #2a3550;
+    --text: #e6eaf2;
+    --muted: #94a0b8;
+    --producer: #ff9f43;
+    --topic: #6c8cff;
+    --partition: #a77bff;
+    --consumer: #2ed39a;
+    --group: #22c3d6;
+    --state: #ffd166;
+    --danger: #ff5d73;
+    --soon: #6b7790;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Ubuntu, sans-serif;
+    background: radial-gradient(1200px 600px at 10% -10%, #1d2a4a 0%, transparent 60%),
+                radial-gradient(900px 500px at 100% 0%, #2a1d4a 0%, transparent 55%),
+                var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+  a { color: var(--topic); }
+  code, pre { font-family: "Cascadia Code", Consolas, "Ubuntu Mono", monospace; }
+  code { background: #0b1020; padding: 1px 6px; border-radius: 6px; font-size: .92em; color: #ffd8a8; }
+  pre {
+    background: #0b1020; border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; overflow-x: auto; font-size: .9em; line-height: 1.5; color: #dbe4ff;
+  }
+  pre code { background: none; padding: 0; color: inherit; }
+  .c { color: #6f7d99; }           /* commentaire dans le code */
+  .k { color: #ff9f43; }           /* mot important dans le code */
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+
+  /* ---------- en-tête ---------- */
+  header { padding: 56px 0 24px; }
+  header h1 {
+    font-size: 2.6rem; margin: 0 0 6px; letter-spacing: -.5px;
+    background: linear-gradient(90deg, var(--producer), var(--partition), var(--consumer));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  header p { color: var(--muted); margin: 0; max-width: 760px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; font-size: .82rem;
+    padding: 4px 10px; border-radius: 999px; background: var(--bg2); border: 1px solid var(--line);
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+  nav.toc { position: sticky; top: 0; z-index: 20; background: rgba(15,20,32,.88);
+    backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  nav.toc .wrap { display: flex; gap: 18px; overflow-x: auto; padding-top: 10px; padding-bottom: 10px; }
+  nav.toc a { color: var(--muted); text-decoration: none; white-space: nowrap; font-size: .9rem; }
+  nav.toc a:hover { color: var(--text); }
+
+  section { padding: 40px 0 12px; }
+  section h2 { font-size: 1.6rem; margin: 0 0 4px; }
+  section .sub { color: var(--muted); margin: 0 0 22px; }
+
+  /* ---------- résumé ---------- */
+  .recap { display: grid; gap: 12px; }
+  .recap-item {
+    display: grid; grid-template-columns: 6px 1fr auto; gap: 16px; align-items: center;
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px 18px 14px 0; cursor: pointer; transition: transform .15s, border-color .15s;
+  }
+  .recap-item:hover { transform: translateX(4px); border-color: #3b4a70; }
+  .recap-item .bar { height: 100%; border-radius: var(--radius) 0 0 var(--radius); }
+  .recap-item .more { color: var(--muted); font-size: .85rem; }
+
+  /* ---------- diagrammes reliés ---------- */
+  .diagram-scroll { overflow-x: auto; padding-bottom: 6px; }
+  .diagram {
+    position: relative; background: var(--bg2); border: 1px solid var(--line);
+    border-radius: 18px; padding: 28px; min-width: 980px;
+  }
+  .diagram svg.links { position: absolute; inset: 0; pointer-events: none; z-index: 0; overflow: visible; }
+  .diagram svg path { fill: none; stroke-width: 2; opacity: .75; transition: opacity .15s, stroke-width .15s; }
+  .diagram svg text { font-size: 11px; fill: var(--muted); transition: opacity .15s; }
+  .diagram.focus svg path { opacity: .08; }
+  .diagram.focus svg text { opacity: .1; }
+  .diagram.focus svg path.on { opacity: 1; stroke-width: 3.2; }
+  .diagram.focus svg text.on { opacity: 1; fill: var(--text); }
+  .diagram.focus .node { opacity: .3; }
+  .diagram.focus .node.on { opacity: 1; }
+
+  .node {
+    position: relative; z-index: 1; background: var(--card); border: 2px solid var(--line);
+    border-radius: 12px; padding: 10px 12px; font-size: .88rem; cursor: pointer;
+    transition: opacity .15s, transform .15s, box-shadow .15s;
+  }
+  .node:hover { transform: translateY(-2px); }
+  .node b { display: block; font-size: .95rem; }
+  .node small { color: var(--muted); display: block; line-height: 1.35; }
+  .node.producer  { border-color: var(--producer);  box-shadow: 0 0 0 4px rgba(255,159,67,.08); }
+  .node.topic     { border-color: var(--topic); }
+  .node.partition { border-color: var(--partition); box-shadow: 0 0 0 4px rgba(167,123,255,.08); }
+  .node.consumer  { border-color: var(--consumer);  box-shadow: 0 0 0 4px rgba(46,211,154,.08); }
+  .node.group     { border-color: var(--group); }
+  .node.state     { border-color: var(--state); border-style: dashed; }
+  .node.dest      { border-color: #8a96b0; }
+  .node.danger    { border-color: var(--danger); }
+
+  /* le flux TMDB : 5 colonnes */
+  .flow { display: grid; grid-template-columns: 150px 190px 210px 230px 170px; column-gap: 70px; row-gap: 14px; align-items: center; }
+  .col { display: flex; flex-direction: column; gap: 14px; }
+  .box-topic {
+    position: relative; z-index: 1; border: 2px solid var(--topic); border-radius: 16px;
+    padding: 30px 14px 14px; display: flex; flex-direction: column; gap: 12px;
+    background: rgba(108,140,255,.06);
+  }
+  .box-topic > .title { position: absolute; top: 6px; left: 14px; font-size: .8rem; color: var(--topic); font-weight: 600; cursor: pointer; }
+  .box-group {
+    position: relative; z-index: 1; border: 2px dashed var(--group); border-radius: 16px;
+    padding: 30px 12px 12px; display: flex; flex-direction: column; gap: 10px; background: rgba(34,195,214,.05);
+  }
+  .box-group > .title { position: absolute; top: 6px; left: 12px; font-size: .8rem; color: var(--group); font-weight: 600; cursor: pointer; }
+
+  /* la carte des notions : grille libre */
+  .concepts { display: grid; grid-template-columns: repeat(5, 1fr); column-gap: 64px; row-gap: 46px; }
+
+  .hint { color: var(--muted); font-size: .85rem; margin-top: 10px; }
+
+  /* ---------- cartes ---------- */
+  .family { margin: 26px 0 10px; display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  .family .line { flex: 1; height: 1px; background: var(--line); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .card {
+    position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 16px 14px; cursor: pointer; overflow: hidden;
+    transition: transform .15s, border-color .15s, box-shadow .15s;
+  }
+  .card::before { content: ""; position: absolute; left: 0; top: 0; right: 0; height: 4px; background: var(--accent, var(--topic)); }
+  .card:hover { transform: translateY(-3px); border-color: var(--accent); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .card h3 { margin: 4px 0 6px; font-size: 1.05rem; }
+  .card p { margin: 0; color: var(--muted); font-size: .9rem; }
+  .card .tag { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); font-weight: 700; }
+  .card .links-to { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .card .links-to span { font-size: .72rem; padding: 2px 8px; border-radius: 999px; background: var(--bg2); color: var(--muted); border: 1px solid var(--line); }
+  .card.soon { opacity: .55; }
+  .card.soon::after { content: "séance 2"; position: absolute; top: 12px; right: 12px; font-size: .7rem; padding: 2px 8px; border-radius: 999px; background: var(--bg2); color: var(--muted); border: 1px solid var(--line); }
+
+  /* ---------- TMDB avant / après ---------- */
+  .ba { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .ba > div { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .ba h3 { margin: 0 0 8px; }
+  @media (max-width: 860px) { .ba { grid-template-columns: 1fr; } }
+
+  /* ---------- modale ---------- */
+  dialog {
+    width: min(820px, 94vw); max-height: 88vh; border: 1px solid var(--line); border-radius: 18px;
+    padding: 0; background: var(--bg2); color: var(--text); box-shadow: 0 30px 80px rgba(0,0,0,.6);
+  }
+  dialog::backdrop { background: rgba(5,8,15,.7); backdrop-filter: blur(3px); }
+  .m-head { position: sticky; top: 0; display: flex; align-items: center; gap: 12px; padding: 18px 22px;
+    background: var(--bg2); border-bottom: 1px solid var(--line); z-index: 2; }
+  .m-head .swatch { width: 14px; height: 14px; border-radius: 4px; }
+  .m-head h3 { margin: 0; flex: 1; font-size: 1.25rem; }
+  .m-close { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 1rem; }
+  .m-body { padding: 6px 22px 22px; overflow-y: auto; }
+  .m-body h4 { margin: 20px 0 6px; font-size: .78rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+  .m-body table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  .m-body th, .m-body td { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; vertical-align: top; }
+  .m-body th { color: var(--muted); font-weight: 600; }
+  .breaks { border-left: 4px solid var(--danger); background: rgba(255,93,115,.07); padding: 10px 14px; border-radius: 0 10px 10px 0; }
+  .question { border-left: 4px solid var(--state); background: rgba(255,209,102,.07); padding: 10px 14px; border-radius: 0 10px 10px 0; }
+  details summary { cursor: pointer; color: var(--state); margin-top: 6px; }
+  details[open] summary { margin-bottom: 6px; }
+  .m-related { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .m-related button {
+    background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 999px;
+    padding: 4px 12px; cursor: pointer; font-size: .85rem;
+  }
+  .m-related button:hover { border-color: var(--topic); }
+
+  footer { color: var(--muted); font-size: .85rem; padding: 40px 0 60px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>Kafka, notion par notion</h1>
+    <p>Ce qu'on a vu ensemble, appliqué à ton pipeline TMDB. Chaque bloc se clique pour ouvrir le détail :
+       le pourquoi, le code, ce qui casse, et une question de vérification.
+       Les lignes montrent comment les notions dépendent les unes des autres : survole un élément pour voir ses liens.</p>
+    <div class="legend">
+      <span class="chip"><span class="dot" style="background:var(--producer)"></span>producer</span>
+      <span class="chip"><span class="dot" style="background:var(--topic)"></span>broker / topic</span>
+      <span class="chip"><span class="dot" style="background:var(--partition)"></span>partition / offset / clé</span>
+      <span class="chip"><span class="dot" style="background:var(--consumer)"></span>consumer</span>
+      <span class="chip"><span class="dot" style="background:var(--group)"></span>consumer group</span>
+      <span class="chip"><span class="dot" style="background:var(--state)"></span>état stocké (watermark, offset commité)</span>
+      <span class="chip"><span class="dot" style="background:var(--danger)"></span>ce qui casse</span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc">
+  <div class="wrap">
+    <a href="#resume">Résumé</a>
+    <a href="#flux">Le flux TMDB</a>
+    <a href="#carte">Carte des notions</a>
+    <a href="#notions">Les notions</a>
+    <a href="#casse">Ce qui casse</a>
+    <a href="#tmdb">Ton code, avant / après</a>
+    <a href="#ouvert">Questions ouvertes</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<!-- ============================ RÉSUMÉ ============================ -->
+<section id="resume">
+  <h2>En résumé</h2>
+  <p class="sub">Les cinq phrases à savoir redire sans regarder. Clique pour le détail.</p>
+  <div class="recap">
+    <div class="recap-item" data-modal="partition"><div class="bar" style="background:var(--partition)"></div>
+      <div><b>Topic → partitions</b> : chaque message est dans <b>une seule</b> partition, numéroté par un <b>offset</b>.</div><span class="more">détail →</span></div>
+    <div class="recap-item" data-modal="cle"><div class="bar" style="background:var(--partition)"></div>
+      <div><b>La clé décide de la partition</b>, et garantit l'<b>ordre</b> des messages d'une même clé.</div><span class="more">détail →</span></div>
+    <div class="recap-item" data-modal="append"><div class="bar" style="background:var(--danger)"></div>
+      <div><b>Kafka ne déduplique pas</b> : c'est au consumer de le faire (<code>UPSERT</code>).</div><span class="more">détail →</span></div>
+    <div class="recap-item" data-modal="positions"><div class="bar" style="background:var(--state)"></div>
+      <div><b>Watermark</b> : la position du producer, stockée <b>par toi</b>. <b>Offset commité</b> : la position du consumer, stockée <b>par Kafka</b>, par groupe.</div><span class="more">détail →</span></div>
+    <div class="recap-item" data-modal="groupe"><div class="bar" style="background:var(--group)"></div>
+      <div><b>Groupe</b> : même <code>group.id</code>, les consumers <b>se partagent</b> les partitions ; groupes différents, <b>chacun lit tout</b>. Le nombre de partitions est le <b>maximum de consumers actifs</b>.</div><span class="more">détail →</span></div>
+  </div>
+</section>
+
+<!-- ============================ FLUX ============================ -->
+<section id="flux">
+  <h2>Le flux complet, sur ton pipeline TMDB</h2>
+  <p class="sub">Qui écrit, où c'est stocké, qui lit, et où chacun garde sa position. Tout est cliquable.</p>
+  <div class="diagram-scroll">
+  <div class="diagram" id="d-flux">
+    <svg class="links"></svg>
+    <div class="flow">
+      <!-- colonne 1 : source -->
+      <div class="col">
+        <div class="node dest" data-node="api" data-modal="pourquoi"><b>API TMDB</b><small>/discover, /movie/{id}, /movie/changes</small></div>
+      </div>
+      <!-- colonne 2 : producer + watermark -->
+      <div class="col">
+        <div class="node producer" data-node="prod" data-modal="producer"><b>Producer</b><small>fetch_async.py<br><code>p.produce()</code> puis <code>p.flush()</code></small></div>
+        <div class="node state" data-node="wm" data-modal="watermark"><b>Watermark</b><small>state/tmdb_watermark.txt<br>stocké <b>par toi</b></small></div>
+      </div>
+      <!-- colonne 3 : broker / topic -->
+      <div class="col">
+        <div class="box-topic" data-node="topic">
+          <span class="title" data-modal="topic">BROKER · topic tmdb.movies</span>
+          <div class="node partition" data-node="p0" data-modal="partition"><b>partition 0</b><small>offsets 0, 1, 2, …</small></div>
+          <div class="node partition" data-node="p1" data-modal="partition"><b>partition 1</b><small>film 603 toujours ici</small></div>
+          <div class="node partition" data-node="p2" data-modal="partition"><b>partition 2</b><small>offsets 0, 1, 2, …</small></div>
+        </div>
+        <div class="node state" data-node="co" data-modal="commit"><b>__consumer_offsets</b><small>offsets commités, par groupe<br>stocké <b>par Kafka</b></small></div>
+      </div>
+      <!-- colonne 4 : groupes -->
+      <div class="col">
+        <div class="box-group" data-node="gT">
+          <span class="title" data-modal="groupe">groupe « transform »</span>
+          <div class="node consumer" data-node="tA" data-modal="consumer"><b>transform.py #1</b><small>lit p0</small></div>
+          <div class="node consumer" data-node="tB" data-modal="consumer"><b>transform.py #2</b><small>lit p1</small></div>
+          <div class="node consumer" data-node="tC" data-modal="consumer"><b>transform.py #3</b><small>lit p2</small></div>
+        </div>
+        <div class="box-group" data-node="gA">
+          <span class="title" data-modal="groupe">groupe « alertes »</span>
+          <div class="node consumer" data-node="al" data-modal="consumer"><b>alertes.py</b><small>seul : lit p0, p1, p2</small></div>
+        </div>
+      </div>
+      <!-- colonne 5 : destinations -->
+      <div class="col">
+        <div class="node dest" data-node="pg" data-modal="upsert"><b>PostgreSQL</b><small>table movies<br><code>ON CONFLICT (id)</code></small></div>
+        <div class="node dest" data-node="notif" data-modal="groupe"><b>Notifications</b><small>film &gt; 10 000 votes</small></div>
+      </div>
+    </div>
+  </div>
+  </div>
+  <p class="hint">Survole <b>partition 1</b> : un seul consumer de « transform » la lit, mais « alertes » la lit aussi, de son côté. Survole <b>__consumer_offsets</b> : chaque groupe y range sa propre position.</p>
+</section>
+
+<!-- ============================ CARTE ============================ -->
+<section id="carte">
+  <h2>Comment les notions s'enchaînent</h2>
+  <p class="sub">Chaque flèche se lit « … entraîne … ». Survole une notion pour voir ce qui en dépend.</p>
+  <div class="diagram-scroll">
+  <div class="diagram" id="d-carte">
+    <svg class="links"></svg>
+    <div class="concepts">
+      <div class="node producer"  data-node="c-prod"  data-modal="producer"  style="grid-column:1;grid-row:1"><b>Producer</b><small>écrit, ne lit jamais</small></div>
+      <div class="node partition" data-node="c-cle"   data-modal="cle"       style="grid-column:2;grid-row:1"><b>Clé</b><small>movie["id"]</small></div>
+      <div class="node partition" data-node="c-hash"  data-modal="cle"       style="grid-column:3;grid-row:1"><b>hash(clé) % N</b><small>même clé → même résultat</small></div>
+      <div class="node partition" data-node="c-part"  data-modal="partition" style="grid-column:4;grid-row:1"><b>Partition</b><small>un journal sur disque</small></div>
+      <div class="node partition" data-node="c-ordre" data-modal="ordre"     style="grid-column:5;grid-row:1"><b>Ordre par clé</b><small>100 puis 120, jamais l'inverse</small></div>
+
+      <div class="node state"     data-node="c-wm"    data-modal="watermark" style="grid-column:1;grid-row:2"><b>Watermark</b><small>stocké par toi</small></div>
+      <div class="node topic"     data-node="c-app"   data-modal="append"    style="grid-column:2;grid-row:2"><b>Ajout seul</b><small>aucune vérification d'unicité</small></div>
+      <div class="node danger"    data-node="c-dup"   data-modal="append"    style="grid-column:4;grid-row:2"><b>Doublons possibles</b><small>relance, renvoi, crash</small></div>
+      <div class="node consumer"  data-node="c-ups"   data-modal="upsert"    style="grid-column:5;grid-row:2"><b>UPSERT côté consumer</b><small>consumer idempotent</small></div>
+
+      <div class="node topic"     data-node="c-nbp"   data-modal="ajout_partitions" style="grid-column:3;grid-row:3"><b>Nombre de partitions N</b><small>choisi à la création</small></div>
+      <div class="node group"     data-node="c-par"   data-modal="inactif"   style="grid-column:4;grid-row:3"><b>Max consumers actifs</b><small>= N, par groupe</small></div>
+      <div class="node group"     data-node="c-grp"   data-modal="groupe"    style="grid-column:5;grid-row:4"><b>Consumer group</b><small>group.id</small></div>
+
+      <div class="node partition" data-node="c-off"   data-modal="offset"    style="grid-column:3;grid-row:4"><b>Offset</b><small>numéro de message</small></div>
+      <div class="node state"     data-node="c-com"   data-modal="commit"    style="grid-column:4;grid-row:4"><b>Offset commité</b><small>stocké par Kafka</small></div>
+      <div class="node consumer"  data-node="c-cons"  data-modal="consumer"  style="grid-column:5;grid-row:3"><b>Consumer</b><small>poll() en boucle</small></div>
+    </div>
+  </div>
+  </div>
+  <p class="hint">À remarquer : <b>N</b> apparaît deux fois. Il fixe le parallélisme, et il est <i>dans la formule</i> du hachage. Le changer modifie donc les deux à la fois.</p>
+</section>
+
+<!-- ============================ NOTIONS ============================ -->
+<section id="notions">
+  <h2>Les notions</h2>
+  <p class="sub">Une carte = une notion. Clique pour ouvrir.</p>
+
+  <div class="family"><span class="dot" style="background:var(--topic)"></span>Le socle<span class="line"></span></div>
+  <div class="cards">
+    <div class="card" style="--accent:var(--topic)" data-modal="pourquoi"><span class="tag">pourquoi</span><h3>Pourquoi Kafka existe</h3><p>N sources × M destinations → N + M. Né chez LinkedIn.</p></div>
+    <div class="card" style="--accent:var(--topic)" data-modal="broker"><span class="tag">serveur</span><h3>Broker</h3><p>Le seul processus côté Kafka. Producers et consumers sont <i>ton</i> code.</p><div class="links-to"><span>topic</span><span>producer</span><span>consumer</span></div></div>
+    <div class="card" style="--accent:var(--topic)" data-modal="topic"><span class="tag">stockage</span><h3>Topic</h3><p>Un nom (<code>tmdb.movies</code>) qui regroupe N partitions.</p><div class="links-to"><span>partition</span></div></div>
+    <div class="card" style="--accent:var(--topic)" data-modal="retention"><span class="tag">stockage</span><h3>Rétention</h3><p>Lire n'efface pas. Kafka supprime au bout de 7 jours par défaut.</p></div>
+  </div>
+
+  <div class="family"><span class="dot" style="background:var(--partition)"></span>Partitions, offsets, clés<span class="line"></span></div>
+  <div class="cards">
+    <div class="card" style="--accent:var(--partition)" data-modal="partition"><span class="tag">structure</span><h3>Partition</h3><p>Un journal sur disque. Un message est dans une seule partition.</p><div class="links-to"><span>offset</span><span>clé</span><span>groupe</span></div></div>
+    <div class="card" style="--accent:var(--partition)" data-modal="offset"><span class="tag">structure</span><h3>Offset</h3><p>Le numéro du message dans sa partition. Comme un <code>SERIAL</code>.</p><div class="links-to"><span>offset commité</span></div></div>
+    <div class="card" style="--accent:var(--partition)" data-modal="cle"><span class="tag">routage</span><h3>Clé et hachage</h3><p><code>hash(clé) % N</code> : même clé, même partition.</p><div class="links-to"><span>partition</span><span>ordre</span></div></div>
+    <div class="card" style="--accent:var(--partition)" data-modal="ordre"><span class="tag">garantie</span><h3>Ordre par partition</h3><p>Garanti dans une partition, jamais entre partitions.</p><div class="links-to"><span>clé</span></div></div>
+    <div class="card" style="--accent:var(--danger)" data-modal="append"><span class="tag">piège</span><h3>Ajout seul, pas de dédup</h3><p>Publier deux fois = deux messages. Kafka ne compare rien.</p><div class="links-to"><span>UPSERT</span></div></div>
+  </div>
+
+  <div class="family"><span class="dot" style="background:var(--producer)"></span>Côté producer<span class="line"></span></div>
+  <div class="cards">
+    <div class="card" style="--accent:var(--producer)" data-modal="producer"><span class="tag">client</span><h3>Producer</h3><p>Ton script qui écrit. Ici : fetch_async.py + confluent-kafka.</p><div class="links-to"><span>clé</span><span>flush</span><span>watermark</span></div></div>
+    <div class="card" style="--accent:var(--producer)" data-modal="flush"><span class="tag">piège</span><h3>Tampon et flush()</h3><p><code>produce()</code> n'envoie rien tout de suite.</p></div>
+    <div class="card" style="--accent:var(--state)" data-modal="watermark"><span class="tag">état</span><h3>Watermark</h3><p>« Jusqu'où j'ai publié ». Codé et stocké par toi.</p><div class="links-to"><span>producer</span><span>flush</span></div></div>
+  </div>
+
+  <div class="family"><span class="dot" style="background:var(--consumer)"></span>Côté consumer<span class="line"></span></div>
+  <div class="cards">
+    <div class="card" style="--accent:var(--consumer)" data-modal="consumer"><span class="tag">client</span><h3>Consumer</h3><p>Ton script qui lit, en boucle, avec <code>poll()</code>.</p><div class="links-to"><span>groupe</span><span>offset commité</span></div></div>
+    <div class="card" style="--accent:var(--state)" data-modal="commit"><span class="tag">état</span><h3>Offset commité</h3><p>« Où en est le groupe ». Stocké par Kafka.</p><div class="links-to"><span>groupe</span><span>offset</span></div></div>
+    <div class="card" style="--accent:var(--group)" data-modal="groupe"><span class="tag">partage</span><h3>Consumer group</h3><p>Même nom → on se partage. Nom différent → chacun lit tout.</p><div class="links-to"><span>partition</span><span>offset commité</span></div></div>
+    <div class="card" style="--accent:var(--group)" data-modal="inactif"><span class="tag">limite</span><h3>Plus de consumers que de partitions</h3><p>Les consumers en trop restent inactifs, en secours.</p></div>
+    <div class="card" style="--accent:var(--consumer)" data-modal="upsert"><span class="tag">solution</span><h3>Consumer idempotent</h3><p>Rejouer un message ne change rien : <code>ON CONFLICT DO UPDATE</code>.</p></div>
+  </div>
+
+  <div class="family"><span class="dot" style="background:var(--soon)"></span>Pas encore vu (séance 2)<span class="line"></span></div>
+  <div class="cards">
+    <div class="card soon" style="--accent:var(--soon)" data-modal="soon"><span class="tag">producer</span><h3>acks = 0 / 1 / all</h3><p>Quand le broker confirme-t-il une écriture ?</p></div>
+    <div class="card soon" style="--accent:var(--soon)" data-modal="soon"><span class="tag">consumer</span><h3>Commit avant / après traitement</h3><p>Perdre un message, ou le traiter deux fois.</p></div>
+    <div class="card soon" style="--accent:var(--soon)" data-modal="soon"><span class="tag">garanties</span><h3>At-most / at-least / exactly-once</h3><p>Les trois garanties de livraison.</p></div>
+    <div class="card soon" style="--accent:var(--soon)" data-modal="soon"><span class="tag">monitoring</span><h3>Consumer lag</h3><p>Combien de messages un groupe a de retard.</p></div>
+  </div>
+</section>
+
+<!-- ============================ CE QUI CASSE ============================ -->
+<section id="casse">
+  <h2>Ce qui casse exactement</h2>
+  <p class="sub">Les erreurs vues jusqu'ici. Presque toutes sont <b>silencieuses</b> : aucun message d'erreur, juste des données fausses ou manquantes.</p>
+  <div class="cards">
+    <div class="card" style="--accent:var(--danger)" data-modal="flush"><span class="tag">producer</span><h3>Script fini sans flush()</h3><p>Les messages du tampon disparaissent.</p></div>
+    <div class="card" style="--accent:var(--danger)" data-modal="watermark"><span class="tag">producer</span><h3>Watermark avancé avant flush()</h3><p>Crash → films jamais republiés.</p></div>
+    <div class="card" style="--accent:var(--danger)" data-modal="append"><span class="tag">topic</span><h3>Relancer l'ingestion</h3><p>Chaque film publié une fois de plus.</p></div>
+    <div class="card" style="--accent:var(--danger)" data-modal="mauvais_groupe"><span class="tag">groupe</span><h3>Mauvais group.id</h3><p>alertes.py vole une partition à transform.</p></div>
+    <div class="card" style="--accent:var(--danger)" data-modal="ajout_partitions"><span class="tag">partitions</span><h3>Passer de 3 à 5 partitions</h3><p>Le film 603 change de partition : ordre cassé.</p></div>
+    <div class="card" style="--accent:var(--danger)" data-modal="hot"><span class="tag">clé</span><h3>Clé = original_language</h3><p>Labo prévu : une partition surchargée.</p></div>
+    <div class="card" style="--accent:var(--danger)" data-modal="taille"><span class="tag">message</span><h3>Fiche TMDB trop grosse</h3><p>Limite de ~1 Mo par message par défaut.</p></div>
+    <div class="card" style="--accent:var(--danger)" data-modal="listeners"><span class="tag">réseau</span><h3>advertised.listeners faux</h3><p>Connexion OK, puis… question ouverte.</p></div>
+  </div>
+</section>
+
+<!-- ============================ TMDB AVANT / APRÈS ============================ -->
+<section id="tmdb">
+  <h2>Ton code, avant / après Kafka</h2>
+  <p class="sub">On garde tout ce qui parle à TMDB (sémaphore, retries, <code>Retry-After</code>). Seul le « tuyau » change.</p>
+  <div class="ba">
+    <div>
+      <h3 style="color:var(--muted)">Aujourd'hui : un fichier sert de tuyau</h3>
+<pre><code><span class="c"># fetch_async.py, dans fetch_one()</span>
+append_jsonl(part_path, movie)
+
+<span class="c"># fin de l'année : point de non-retour</span>
+part_path.replace(out_path)
+
+<span class="c"># transform.py</span>
+for path in sorted(RAW.glob("year=*.jsonl")):
+    ...</code></pre>
+      <p class="hint">transform.py attend que l'année soit finie. Un deuxième lecteur doit relire le fichier et suivre lui-même où il en est.</p>
+    </div>
+    <div>
+      <h3 style="color:var(--producer)">Avec Kafka : le topic remplace le fichier</h3>
+<pre><code><span class="k">from confluent_kafka import Producer</span>
+p = Producer({"bootstrap.servers": "localhost:9092"})
+
+<span class="c"># dans fetch_one(), à la place d'append_jsonl :</span>
+p.produce(
+    topic="tmdb.movies",
+    key=str(movie["id"]),       <span class="c"># → partition, ordre par film</span>
+    value=json.dumps(movie),    <span class="c"># Kafka transporte des octets</span>
+)
+
+<span class="c"># fin de l'année, à la place du renommage :</span>
+p.flush()</code></pre>
+      <p class="hint">transform.py devient un consumer : il traite chaque film dès qu'il est publié. N'importe quel autre groupe peut lire les mêmes films sans rien changer au producer.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ QUESTIONS OUVERTES ============================ -->
+<section id="ouvert">
+  <h2>Questions ouvertes</h2>
+  <p class="sub">Pas de réponse ici : à chercher, puis à vérifier avec l'agent.</p>
+  <div class="cards">
+    <div class="card" style="--accent:var(--state)" data-modal="q100"><span class="tag">partitions</span><h3>Pourquoi pas 100 partitions d'office ?</h3><p>Indice : une partition est un dossier sur le disque du broker.</p></div>
+    <div class="card" style="--accent:var(--state)" data-modal="listeners"><span class="tag">réseau</span><h3>advertised.listeners = kafka:9092</h3><p>Un script lancé hors Docker arrive-t-il à publier ?</p></div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">Dépôt data-ingestion-lab · module Collecte &amp; Ingestion · notions vues jusqu'au 19/11/2026.
+  Référence : Cours/cours_collecte_ingestion.md et Cours/recap_preparation_kafka.md.</div>
+</footer>
+
+<!-- ============================ MODALE ============================ -->
+<dialog id="modal">
+  <div class="m-head"><span class="swatch" id="m-swatch"></span><h3 id="m-title"></h3><button class="m-close" id="m-close">✕</button></div>
+  <div class="m-body" id="m-body"></div>
+</dialog>
+
+<script>
+/* ------------------------------------------------------------------
+   Contenu des modales. Chaque entrée : titre, couleur, corps HTML,
+   et notions liées (boutons en bas pour naviguer de l'une à l'autre).
+------------------------------------------------------------------- */
+const C = {
+  producer: "var(--producer)", topic: "var(--topic)", partition: "var(--partition)",
+  consumer: "var(--consumer)", group: "var(--group)", state: "var(--state)",
+  danger: "var(--danger)", soon: "var(--soon)"
+};
+
+const M = {
+pourquoi: { t: "Pourquoi Kafka existe", c: C.topic, rel: ["broker", "topic", "retention"], h: `
+<h4>Le problème de départ</h4>
+<p>Chez LinkedIn, vers 2010 : des dizaines de systèmes (base utilisateurs, recherche, recommandations, Hadoop, monitoring)
+reliés par des pipelines <b>point à point</b>. Chaque nouvelle source demandait un pipeline vers chaque destination :
+<b>N sources × M destinations</b> intégrations, chacune avec ses propres pannes.</p>
+<h4>La réponse</h4>
+<p>Chaque source écrit <b>une fois</b> dans un journal central. Chaque destination le lit <b>à son rythme</b>.
+On passe à <b>N + M</b> intégrations. La source ne sait même pas qui la lit : c'est le <b>découplage</b>.</p>
+<h4>Sur ton pipeline</h4>
+<p>Aujourd'hui, <code>fetch_async.py</code> écrit un fichier que seul <code>transform.py</code> lit. Avec Kafka, ajouter
+un index de recherche ou des alertes ne demande aucune modification du producer.</p>
+<h4>Le nom</h4>
+<p>Jay Kreps (avec Neha Narkhede et Jun Rao) l'a nommé d'après Franz Kafka : un système optimisé pour l'écriture,
+le nom d'un écrivain. Open source en 2011, projet Apache en 2012. En 2014 les créateurs fondent Confluent,
+d'où l'image <code>confluentinc/cp-kafka</code>.</p>
+<p class="hint">À lire : « The Log: What every software engineer should know about real-time data's unifying abstraction », Jay Kreps, 2013.</p>` },
+
+broker: { t: "Broker", c: C.topic, rel: ["topic", "producer", "consumer"], h: `
+<h4>Ce que c'est</h4>
+<p>Le <b>seul</b> processus côté serveur. C'est ce que lance <code>docker compose up</code>. Il reçoit les messages,
+les écrit sur disque dans les partitions, et les sert à qui les demande.</p>
+<h4>Ce qui n'est PAS dans Kafka</h4>
+<p>Le producer et le consumer. Ce sont <b>ton code</b>, qui tourne hors du conteneur et parle au broker via une bibliothèque cliente
+(<code>confluent-kafka</code>), en protocole binaire sur TCP, pas en HTTP.</p>
+<table>
+<tr><th>Rôle</th><th>Où ça tourne</th><th>Exemple</th></tr>
+<tr><td>broker</td><td>conteneur <code>lab-kafka</code></td><td>Kafka lui-même</td></tr>
+<tr><td>producer</td><td>ton terminal WSL</td><td>fetch_async.py</td></tr>
+<tr><td>consumer</td><td>ton terminal WSL</td><td>transform.py, alertes.py</td></tr>
+</table>
+<div class="question"><b>Question :</b> le connecteur Vélib' publie, un script écrit dans PostgreSQL. Combien de producers, de consumers et de brokers, et lesquels tournent dans Docker ?
+<details><summary>Voir la réponse</summary>1 producer (connecteur), 1 consumer (script PostgreSQL), 1 broker. Seul le broker est dans le conteneur Kafka.</details></div>` },
+
+topic: { t: "Topic", c: C.topic, rel: ["partition", "retention", "ajout_partitions"], h: `
+<h4>Ce que c'est</h4>
+<p>Un <b>nom</b> sous lequel on publie et on lit : <code>tmdb.movies</code>, <code>velib.stations</code>.
+Physiquement, un topic n'est rien d'autre que ses <b>N partitions</b>.</p>
+<pre><code>/var/lib/kafka/data/tmdb.movies-0/
+/var/lib/kafka/data/tmdb.movies-1/
+/var/lib/kafka/data/tmdb.movies-2/</code></pre>
+<p>Tu pourras les voir dans le conteneur : <code>docker exec lab-kafka ls /var/lib/kafka/data</code>.</p>
+<h4>Créer un topic</h4>
+<pre><code>kafka-topics --bootstrap-server localhost:9092 \\
+  --create --topic tmdb.movies --partitions 3 --replication-factor 1</code></pre>
+<p>Le nombre de partitions se choisit <b>ici</b>, à la création. On peut l'augmenter plus tard, jamais le diminuer.</p>` },
+
+retention: { t: "Rétention : lire n'efface pas", c: C.topic, rel: ["append", "groupe", "topic"], h: `
+<h4>Le principe</h4>
+<p>Un consumer qui lit un message ne le supprime pas. Le message reste dans la partition, et un autre groupe peut le lire,
+demain ou dans trois jours. C'est ce qui permet d'avoir plusieurs groupes indépendants.</p>
+<h4>Alors le journal grossit à l'infini ?</h4>
+<p>Non : Kafka supprime les vieux messages au bout d'un certain temps, <b>7 jours</b> par défaut
+(<code>log.retention.hours=168</code>), que quelqu'un les ait lus ou non.</p>
+<h4>À savoir aussi</h4>
+<p>L'option de topic <code>cleanup.policy=compact</code> ne garde que <b>le dernier message de chaque clé</b>.
+Elle fait le ménage en arrière-plan, plus tard : elle n'empêche pas les doublons au moment de l'écriture.</p>
+<div class="breaks"><b>Ce qui casse :</b> un consumer arrêté plus de 7 jours. À son retour, les messages qu'il n'a pas lus ont été supprimés. Il ne les verra jamais.</div>` },
+
+partition: { t: "Partition", c: C.partition, rel: ["offset", "cle", "groupe", "ordre"], h: `
+<h4>Ce que c'est</h4>
+<p>Un topic est découpé en N partitions. Chaque partition est un <b>journal indépendant</b> : un fichier sur disque
+où les messages s'ajoutent <b>à la fin</b>, numérotés 0, 1, 2… (l'offset).</p>
+<pre><code>tmdb.movies-0 : film 550, film 155, ...
+tmdb.movies-1 : film 603, film 27205, ...
+tmdb.movies-2 : film 13,  film 680, ...</code></pre>
+<p>Toutes les partitions ont la même structure. Ce qui diffère, c'est leur <b>contenu</b> : chaque message va dans
+<b>une seule</b> partition. Rien n'est copié de l'une à l'autre.</p>
+<h4>Pourquoi découper ?</h4>
+<p>Pour le <b>parallélisme</b>. Dans un groupe, chaque partition est lue par un seul consumer.
+3 partitions = jusqu'à 3 consumers qui travaillent en même temps. 1 partition = un seul, même si tu en lances dix.</p>
+<div class="question"><b>Question :</b> 3 partitions, une seule copie de transform.py. Combien de partitions lit-elle ?
+<details><summary>Voir la réponse</summary>Les 3. Kafka fait toujours en sorte que chaque partition ait un lecteur dans le groupe.</details></div>` },
+
+offset: { t: "Offset", c: C.partition, rel: ["commit", "partition"], h: `
+<h4>Ce que c'est</h4>
+<p>Le <b>numéro du message</b> dans sa partition. Kafka le donne à l'écriture, personne ne le choisit, il ne change jamais.
+C'est comme une colonne <code>id SERIAL</code> : chaque nouvelle ligne prend le numéro suivant.</p>
+<pre><code>partition tmdb.movies-1
+offset 0 : film 603
+offset 1 : film 27205
+offset 2 : film 155
+offset 3 : film 680</code></pre>
+<p>Un offset n'a de sens que <b>dans une partition</b> : l'offset 2 de p0 et l'offset 2 de p1 sont deux messages différents.</p>
+<h4>À ne pas confondre</h4>
+<p>L'<b>offset</b> d'un message (son numéro, fixé par Kafka) et l'<b>offset commité</b> d'un groupe
+(« jusqu'où ce groupe a lu », voir la carte correspondante).</p>
+<div class="question"><b>Question :</b> le consumer a lu 0, 1 et 2, puis Ctrl+C. Où doit-il reprendre, et que lui faut-il pour le faire ?
+<details><summary>Voir la réponse</summary>À l'offset 3. Il lui faut un état stocké quelque part : c'est l'offset commité, gardé par Kafka.</details></div>` },
+
+cle: { t: "Clé et hachage", c: C.partition, rel: ["partition", "ordre", "hot", "ajout_partitions"], h: `
+<h4>Le calcul</h4>
+<p>Quand tu appelles <code>produce()</code> avec une clé, la bibliothèque calcule :</p>
+<pre><code>partition = hash(clé) % nombre_de_partitions</code></pre>
+<p>Avec <code>confluent-kafka</code>, le hash par défaut est un CRC32 (le client Java utilise murmur2). Tu peux le calculer toi-même :</p>
+<pre><code>import zlib
+for movie_id in ["603", "550", "27205", "155"]:
+    print(movie_id, "→ partition", zlib.crc32(movie_id.encode()) % 3)</code></pre>
+<h4>Ce que ça garantit</h4>
+<ul>
+<li><b>Même clé → toujours la même partition</b>, à chaque exécution, quel que soit le producer.</li>
+<li>Clés différentes → réparties à peu près au hasard.</li>
+<li>Sans clé (<code>key=None</code>) → la bibliothèque répartit comme elle veut.</li>
+</ul>
+<h4>Ce que ça ne garantit PAS</h4>
+<p>Ni l'unicité (voir « Ajout seul »), ni une recherche rapide : Kafka n'a pas d'index par clé, on ne demande jamais
+« donne-moi le film 603 ». Le but est l'<b>ordre</b> des messages d'une même clé.</p>
+<h4>Quelle clé choisir</h4>
+<p>L'identifiant de l'entité dont l'ordre des mises à jour compte : <code>movie["id"]</code> pour TMDB, <code>station_id</code> pour Vélib'.</p>` },
+
+ordre: { t: "Ordre : garanti par partition, pas entre partitions", c: C.partition, rel: ["cle", "partition", "ajout_partitions"], h: `
+<h4>La règle</h4>
+<p>Un consumer lit une partition dans l'ordre des offsets. Mais entre deux partitions, rien ne dit lequel des messages sera traité en premier.</p>
+<h4>Le cas concret</h4>
+<p>Tu publies le film 603 avec <code>vote_count = 100</code>, puis une mise à jour avec <code>vote_count = 120</code>.</p>
+<table>
+<tr><th></th><th>Avec <code>key="603"</code></th><th>Sans clé</th></tr>
+<tr><td>Où vont les 2 messages</td><td>même partition, l'un après l'autre</td><td>p0 et p2, par exemple</td></tr>
+<tr><td>Ordre de traitement</td><td>100 puis 120</td><td>imprévisible</td></tr>
+<tr><td>En base</td><td><b>120</b> ✔</td><td>peut finir à <b>100</b> ✘</td></tr>
+</table>
+<div class="breaks"><b>Ce qui casse :</b> sans clé, la valeur périmée écrase la récente. Aucune erreur, juste une base fausse.</div>` },
+
+append: { t: "Ajout seul : Kafka ne déduplique pas", c: C.danger, rel: ["upsert", "retention", "watermark"], h: `
+<h4>La règle</h4>
+<p>Une partition est un journal en <b>ajout seul</b>. Le broker ne compare jamais un message aux précédents.
+La clé décide <b>où</b> va le message, jamais <b>s'il</b> est écrit.</p>
+<h4>Le cas concret : tu lances le producer deux fois sur 2010</h4>
+<pre><code>tmdb.movies-1 :
+  offset 0    : film 603   <span class="c">← 1er lancement</span>
+  ...
+  offset 4210 : film 603   <span class="c">← 2e lancement, accepté sans broncher</span></code></pre>
+<p>Même partition (même clé), mais <b>deux fois</b>. C'est un <code>INSERT</code> dans une table <b>sans contrainte d'unicité</b>,
+l'inverse d'un <code>ON CONFLICT DO UPDATE</code>.</p>
+<h4>D'où viennent les doublons</h4>
+<ul>
+<li>tu relances l'ingestion ;</li>
+<li>le producer ne reçoit pas l'accusé de réception et renvoie le message ;</li>
+<li>un consumer plante avant d'avoir commité son offset et relit les mêmes messages.</li>
+</ul>
+<h4>Les deux remèdes</h4>
+<p>Côté producer : ne publier que ce qui a changé (<b>watermark</b>, <code>/movie/changes</code>).
+Côté consumer : écrire de façon <b>idempotente</b> (<b>UPSERT</b>). Le second est obligatoire, car le premier n'empêche pas les deux derniers cas.</p>
+<div class="question"><b>Question :</b> lancé deux fois sur 2010, combien de fois le film 603 est-il dans le topic, et dans combien de partitions ?
+<details><summary>Voir la réponse</summary>Deux fois, dans une seule partition.</details></div>` },
+
+upsert: { t: "Consumer idempotent (UPSERT)", c: C.consumer, rel: ["append", "consumer", "commit"], h: `
+<h4>L'idée</h4>
+<p>Écrire de façon à ce que <b>rejouer le même message ne change rien</b>. Le 603 arrive une, deux ou dix fois :
+la table a toujours une ligne pour lui, avec les dernières valeurs.</p>
+<pre><code>INSERT INTO movies (id, title, vote_count)
+VALUES (603, 'The Matrix', 120)
+ON CONFLICT (id) DO UPDATE
+  SET title = EXCLUDED.title, vote_count = EXCLUDED.vote_count;</code></pre>
+<h4>Pourquoi pas « vérifier puis insérer » ?</h4>
+<p><code>SELECT</code> pour voir si le film existe, puis <code>INSERT</code> sinon : deux consumers peuvent faire le
+<code>SELECT</code> au même moment, ne rien trouver, et insérer tous les deux. L'UPSERT fait les deux en une seule opération atomique.</p>
+<p class="hint">Notion du QCM : « consumer idempotent ». On verra en séance 2 la variante sur <code>event_id</code>.</p>
+<div class="question"><b>Question :</b> avec un watermark, le producer ne republie que les films modifiés. Pourquoi faut-il quand même un UPSERT ?
+<details><summary>Voir la réponse</summary>Parce que les doublons arrivent aussi sans relance : renvoi du producer faute d'accusé de réception, ou consumer qui plante avant son commit et relit.</details></div>` },
+
+producer: { t: "Producer", c: C.producer, rel: ["cle", "flush", "watermark", "broker"], h: `
+<h4>Ce que c'est</h4>
+<p><b>Ton programme</b>, hors de Kafka, qui écrit des messages dans un topic. Il ne lit jamais Kafka, il n'a <b>pas d'offset</b>.</p>
+<pre><code>from confluent_kafka import Producer
+
+p = Producer({"bootstrap.servers": "localhost:9092"})   <span class="c"># où trouver le broker</span>
+p.produce(
+    topic="tmdb.movies",
+    key=str(movie["id"]),            <span class="c"># → choisit la partition</span>
+    value=json.dumps(movie),         <span class="c"># sérialisé par toi : Kafka transporte des octets</span>
+)
+p.flush()                            <span class="c"># attend la confirmation du broker</span></code></pre>
+<h4>Sur ton pipeline</h4>
+<p><code>fetch_async.py</code> devient le producer : on garde le sémaphore, les retries et <code>Retry-After</code>,
+et on remplace <code>append_jsonl()</code> par <code>p.produce()</code>.</p>` },
+
+flush: { t: "Tampon et flush()", c: C.producer, rel: ["producer", "watermark"], h: `
+<h4>Ce qui se passe vraiment</h4>
+<p><code>produce()</code> n'envoie rien tout de suite : il range le message dans un <b>tampon en mémoire</b> du client.
+Une tâche de fond l'envoie au broker par lots. <code>flush()</code> force l'envoi et <b>attend</b> les accusés de réception.</p>
+<div class="breaks"><b>Ce qui casse :</b> le script se termine sans <code>flush()</code> → les messages encore dans le tampon sont perdus, <b>sans erreur</b>.
+C'est un des labos prévus.</div>
+<h4>Le lien avec ton checkpoint</h4>
+<p>Aujourd'hui, ton point de non-retour est <code>part_path.replace(out_path)</code>. Avec Kafka, c'est le <code>flush()</code> réussi.
+Marquer une année comme faite <b>avant</b>, c'est risquer de la perdre (voir Watermark).</p>` },
+
+watermark: { t: "Watermark (position du producer)", c: C.state, rel: ["producer", "flush", "commit", "positions"], h: `
+<h4>Ce que c'est</h4>
+<p>Une valeur que <b>tu</b> choisis, que <b>tu</b> stockes et que <b>tu</b> relis au démarrage : « jusqu'où j'ai publié ».
+Kafka n'en sait rien.</p>
+<pre><code>last = read_state("state/tmdb_watermark.txt")        <span class="c"># ex. "2026-11-15"</span>
+changes = get("/movie/changes", start_date=last)
+for movie in changes:
+    p.produce("tmdb.movies", key=str(movie["id"]), value=json.dumps(movie))
+p.flush()
+write_state("state/tmdb_watermark.txt", today)       <span class="c"># seulement APRÈS le flush</span></code></pre>
+<p>Ton script actuel en a déjà une version simple : <code>if movies_path(year).exists(): continue</code>.</p>
+<div class="breaks"><b>Ce qui casse :</b> écrire le watermark avant le <code>flush()</code>, puis crash. Au redémarrage, le producer croit avoir publié
+ces films : ils ne seront <b>jamais</b> republiés. C'est le piège de la séance 3.</div>` },
+
+positions: { t: "Watermark vs offset commité", c: C.state, rel: ["watermark", "commit", "groupe"], h: `
+<h4>Deux « où j'en suis », deux propriétaires</h4>
+<table>
+<tr><th></th><th>Watermark</th><th>Offset commité</th></tr>
+<tr><td>De qui ?</td><td>du producer</td><td>d'un consumer group</td></tr>
+<tr><td>Qui le gère ?</td><td><b>toi</b>, dans ton code</td><td><b>Kafka</b> + la bibliothèque</td></tr>
+<tr><td>Stocké où ?</td><td>hors de Kafka : fichier, table</td><td>dans Kafka : <code>__consumer_offsets</code></td></tr>
+<tr><td>Ce qu'il dit</td><td>« j'ai publié les films modifiés jusqu'au 16/11 »</td><td>« le groupe transform a lu p1 jusqu'à 4210 »</td></tr>
+<tr><td>Ce que tu décides</td><td>tout</td><td>seulement <b>quand</b> commiter</td></tr>
+</table>` },
+
+consumer: { t: "Consumer", c: C.consumer, rel: ["groupe", "commit", "upsert"], h: `
+<h4>Ce que c'est</h4>
+<p>Ton programme qui lit un topic, en boucle. Un <b>script</b> (transform.py) lancé 3 fois = <b>3 consumers</b>.</p>
+<pre><code>from confluent_kafka import Consumer
+
+c = Consumer({
+    "bootstrap.servers": "localhost:9092",
+    "group.id": "transform",          <span class="c"># le nom sous lequel Kafka range l'offset</span>
+    "auto.offset.reset": "earliest",  <span class="c"># groupe jamais vu : partir du début</span>
+})
+c.subscribe(["tmdb.movies"])
+
+while True:
+    msg = c.poll(1.0)                 <span class="c"># le message suivant, ou None après 1 s</span>
+    if msg is None:
+        continue
+    traiter(msg.value())</code></pre>
+<p>Tu n'écris aucune ligne pour gérer l'offset : la bibliothèque demande à Kafka où reprendre et le tient à jour.</p>` },
+
+commit: { t: "Offset commité (position du consumer)", c: C.state, rel: ["offset", "groupe", "consumer", "positions"], h: `
+<h4>Le problème</h4>
+<p>Quand tu fais Ctrl+C, le processus meurt et sa mémoire avec. Pour reprendre au bon endroit, il faut un état stocké <b>ailleurs</b>.</p>
+<h4>Où il est stocké</h4>
+<p>Dans Kafka, dans le topic interne <code>__consumer_offsets</code>. Ça ressemble à :</p>
+<pre><code>groupe        topic         partition   prochain offset
+-----------   -----------   ---------   ---------------
+"transform"   tmdb.movies   1           3
+"alertes"     tmdb.movies   1           150</code></pre>
+<p>« <b>Commiter</b> », c'est dire au broker : « j'ai fini jusqu'ici, note-le ». Au redémarrage, le consumer demande
+« où en était <code>transform</code> ? » et reprend là.</p>
+<h4>Ce que tu choisis</h4>
+<ul>
+<li><code>enable.auto.commit=True</code> (défaut) : commit automatique toutes les 5 s, que le traitement ait réussi ou non ;</li>
+<li>manuel : <code>c.commit(msg)</code> toi-même, par exemple <b>après</b> l'UPSERT.</li>
+</ul>
+<p>Ce choix décide si un crash fait <b>perdre</b> un message ou le fait traiter <b>en double</b>. C'est le cœur de la séance 2.</p>
+<h4>Un groupe jamais vu</h4>
+<p>Il n'a pas d'offset commité. C'est <code>auto.offset.reset</code> qui décide : <code>earliest</code> = depuis le début,
+<code>latest</code> (le défaut) = seulement les nouveaux messages.</p>
+<div class="question"><b>Question :</b> transform a lu jusqu'à 500. Tu le relances avec <code>group.id = "transform-v2"</code>. Où commence-t-il ?
+<details><summary>Voir la réponse</summary>Pour Kafka, c'est un nouveau groupe, sans offset. Il commence au début avec <code>earliest</code>, ou ne lit que les nouveaux messages avec <code>latest</code>. Il ne reprend pas à 500 : cette position appartient au groupe « transform ».</details></div>` },
+
+groupe: { t: "Consumer group", c: C.group, rel: ["inactif", "mauvais_groupe", "commit", "partition"], h: `
+<h4>Le problème qu'il résout</h4>
+<p>100 000 films à 10 ms chacun : ~17 min. Tu lances transform.py 3 fois. Si chacun lisait tout, chaque film serait traité 3 fois.
+Il faut que Kafka sache que ces 3 consumers sont <b>le même programme</b> qui se partage le travail.</p>
+<h4>La règle</h4>
+<table>
+<tr><th>Situation</th><th>Ce qu'on veut</th><th>Comment</th></tr>
+<tr><td>3 consumers de transform.py</td><td><b>se partager</b> les films</td><td>même <code>group.id</code></td></tr>
+<tr><td>transform, alertes, archive</td><td><b>chacun lit tout</b></td><td><code>group.id</code> différents</td></tr>
+</table>
+<pre><code>groupe "transform" : #1 → p0     #2 → p1     #3 → p2
+groupe "alertes"   : 1 consumer → p0, p1, p2
+groupe "archive"   : 1 consumer → p0, p1, p2</code></pre>
+<p>Les groupes sont <b>imperméables</b> : chacun a ses offsets. alertes peut être au film 90 000 et archive au 200.</p>
+<h4>À retenir</h4>
+<ul>
+<li>Kafka ne voit pas les scripts, seulement le <code>group.id</code>. La règle « <b>un script consumer = un group.id</b> » est une convention que <b>tu</b> respectes.</li>
+<li>Dans un groupe, une partition a <b>un et un seul</b> lecteur. Entre groupes, une même partition est lue par plusieurs.</li>
+<li>Si un consumer s'arrête, Kafka redonne ses partitions aux autres : le <b>rebalancing</b>.</li>
+</ul>` },
+
+inactif: { t: "Plus de consumers que de partitions", c: C.group, rel: ["groupe", "ajout_partitions", "q100"], h: `
+<h4>La répartition</h4>
+<pre><code>1 consumer  → les 3 partitions
+2 consumers → l'un en lit 2, l'autre 1
+3 consumers → 1 chacun        (parallélisme maximal)
+4 consumers → 1 chacun, le 4e ne reçoit rien</code></pre>
+<p>Le 4ᵉ est connecté mais <b>inactif</b>. Il sert de secours : si un des 3 plante, il récupère sa partition.</p>
+<h4>La règle</h4>
+<p><b>Le nombre de partitions fixe le maximum de consumers actifs dans un groupe.</b> Pour que 5 consumers alertes travaillent, il faut 5 partitions.</p>
+<p class="hint">Labo prévu : 4 consumers pour 3 partitions, observer lequel reste inactif avec <code>kafka-consumer-groups --describe</code>.</p>` },
+
+mauvais_groupe: { t: "Mauvais group.id : le bug silencieux", c: C.danger, rel: ["groupe", "commit"], h: `
+<h4>Le point de départ</h4>
+<p>1 producer, topic <code>tmdb.movies</code> à 3 partitions, groupe « transform » avec 3 consumers (transform.py ×3).
+Tu lances <b>alertes.py avec <code>group.id = "transform"</code></b> par erreur : c'est un 4ᵉ consumer dans le groupe.</p>
+<p>Kafka redistribue entre les 4, <b>et c'est lui qui choisit</b> lequel reste inactif :</p>
+<table>
+<tr><th>Cas</th><th>Répartition</th><th>Conséquence</th></tr>
+<tr><td>1</td><td>#1→p0, #2→p1, #3→p2, alertes→rien</td><td>aucune alerte n'est jamais envoyée</td></tr>
+<tr><td>2</td><td>#1→p0, #2→p1, alertes→p2, #3→rien</td><td>les films de p2 n'arrivent plus dans PostgreSQL, et alertes n'en voit qu'un tiers</td></tr>
+</table>
+<div class="breaks"><b>Pire :</b> alertes commite <b>sous le nom transform</b>. Les films de p2 sont marqués « traités par transform ».
+Même après correction, transform reprend <b>après</b> eux : ils n'arrivent jamais en base.</div>
+<p>Le consumer de secours ne marche que si tous les membres du groupe sont lancés <b>à partir du même script</b>.</p>` },
+
+ajout_partitions: { t: "Augmenter le nombre de partitions", c: C.danger, rel: ["cle", "ordre", "inactif", "q100"], h: `
+<h4>La commande</h4>
+<pre><code>kafka-topics --bootstrap-server localhost:9092 \\
+  --alter --topic tmdb.movies --partitions 5</code></pre>
+<h4>Le piège</h4>
+<p>N est <b>dans la formule</b> <code>hash(clé) % N</code>. En passant de 3 à 5, le résultat change pour la plupart des clés :</p>
+<pre><code>film 603 :  hash % 3 → p1      hash % 5 → p4   (par exemple)</code></pre>
+<ul>
+<li>les anciens messages du 603 <b>restent</b> dans p1 (Kafka ne déplace rien) ;</li>
+<li>les nouveaux vont dans p4, lue par un autre consumer.</li>
+</ul>
+<div class="breaks"><b>Ce qui casse :</b> pendant la transition, la nouvelle version du 603 peut être traitée avant l'ancienne. L'ordre par clé n'est plus garanti.</div>
+<p>On peut <b>augmenter</b>, jamais <b>diminuer</b>. D'où : choisir N à la création, avec un peu de marge.</p>
+<p class="hint">Labo prévu : clé sur 3 partitions, puis sur 6.</p>` },
+
+hot: { t: "Clé = original_language (labo)", c: C.danger, rel: ["cle", "partition", "inactif"], h: `
+<h4>Le labo prévu</h4>
+<p>Publier les films TMDB avec <code>key=movie["original_language"]</code>, puis avec <code>key=str(movie["id"])</code>, et comparer
+le nombre de messages par partition.</p>
+<pre><code>kafka-run-class kafka.tools.GetOffsetShell \\
+  --bootstrap-server localhost:9092 --topic tmdb.movies</code></pre>
+<div class="question"><b>Question :</b> la grande majorité des films sont en <code>"en"</code>. Avec <code>hash(clé) % 3</code>, où vont-ils, et que fait le consumer de cette partition comparé aux deux autres ?
+<details><summary>Voir la réponse</summary>Tous les films « en » ont la même clé, donc vont dans la même partition. Son consumer fait presque tout le travail pendant que les autres attendent : c'est une <b>hot partition</b>. Ajouter des consumers n'y change rien, puisqu'une partition n'a qu'un lecteur par groupe.</details></div>` },
+
+taille: { t: "Message trop gros", c: C.danger, rel: ["producer"], h: `
+<h4>La limite</h4>
+<p>Par défaut, Kafka refuse les messages de plus de ~1 Mo (<code>message.max.bytes</code> côté broker et côté client).</p>
+<h4>Ton cas</h4>
+<p>Tu demandes <code>append_to_response=credits</code> : chaque fiche contient tout le casting et toute l'équipe.
+La plupart restent loin en dessous, mais une grosse production peut s'en approcher.</p>
+<div class="breaks"><b>Ce qui casse :</b> <code>produce()</code> lève <code>MSG_SIZE_TOO_LARGE</code> pour ce film. À vérifier sur tes vraies données au labo.</div>` },
+
+listeners: { t: "advertised.listeners : question ouverte", c: C.state, rel: ["broker", "producer"], h: `
+<h4>La connexion en 3 temps</h4>
+<ol>
+<li><b>Bootstrap :</b> le client se connecte à <code>bootstrap.servers</code> et envoie une requête <code>Metadata</code> : « quels topics, quelles partitions, où sont les leaders ? »</li>
+<li><b>Réponse :</b> « partition 0 → broker 1, joignable à l'adresse <b>X</b> ». X est exactement la valeur de <code>KAFKA_ADVERTISED_LISTENERS</code>.</li>
+<li><b>Deuxième connexion</b> vers X, et c'est là que partent les messages (<code>Produce</code>).</li>
+</ol>
+<p>Même mécanisme qu'une API derrière un reverse proxy qui renvoie <code>"next": "http://backend:8000/items?page=2"</code> :
+le premier appel passe, le lien suivant pointe vers un nom qui n'existe que sur le réseau interne.</p>
+<h4>Le nom « kafka » dans Docker</h4>
+<p>Un service compose est joignable par son nom <b>seulement depuis les autres conteneurs</b>. Depuis WSL, <code>kafka</code> n'existe pas ;
+on joint le conteneur par le port publié, <code>localhost:9092</code>.</p>
+<div class="question"><b>Question ouverte :</b> <code>KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092</code>, script Python dans WSL avec <code>bootstrap.servers=localhost:9092</code>.
+a) Le premier contact réussit-il ? b) Quelle adresse le broker renvoie-t-il ? c) Le message est-il publié ?</div>` },
+
+q100: { t: "Pourquoi pas 100 partitions d'office ?", c: C.state, rel: ["partition", "inactif", "ajout_partitions"], h: `
+<p>On a vu : plus de partitions = plus de consumers actifs possibles, et on ne peut jamais en retirer.
+Alors pourquoi ne pas créer <code>tmdb.movies</code> avec 100 partitions « pour être tranquille » ?</p>
+<div class="question"><b>Indices :</b> une partition, c'est un dossier sur le disque du broker, avec ses fichiers ouverts.
+Pense aussi à ce que doit faire Kafka à chaque rebalancing, et au nombre de consumers dont tu auras vraiment besoin.</div>` },
+
+soon: { t: "Pas encore vu", c: C.soon, rel: ["commit", "flush", "upsert"], h: `
+<p>Ces notions viennent en <b>séance 2</b> : <code>acks</code> (0 / 1 / all), commit avant ou après traitement,
+at-most-once / at-least-once / exactly-once, consumer lag (<code>kafka-consumer-groups --describe</code>).</p>
+<p>Elles s'appuient directement sur ce qui est déjà vu : le tampon et <code>flush()</code>, l'offset commité, et le consumer idempotent.</p>` }
+};
+
+/* ------------------------------------------------------------------
+   Modale
+------------------------------------------------------------------- */
+const dlg = document.getElementById("modal");
+function openModal(key) {
+  const m = M[key];
+  if (!m) return;
+  document.getElementById("m-title").textContent = m.t;
+  document.getElementById("m-swatch").style.background = m.c;
+  let html = m.h;
+  if (m.rel && m.rel.length) {
+    html += '<h4>Notions liées</h4><div class="m-related">' +
+      m.rel.filter(k => M[k]).map(k => '<button data-goto="' + k + '">' + M[k].t + '</button>').join("") + '</div>';
+  }
+  const body = document.getElementById("m-body");
+  body.innerHTML = html;
+  body.scrollTop = 0;
+  if (!dlg.open) dlg.showModal();
+}
+document.getElementById("m-close").onclick = () => dlg.close();
+dlg.addEventListener("click", e => {
+  if (e.target === dlg) dlg.close();                        // clic sur le fond
+  const go = e.target.closest("[data-goto]");
+  if (go) openModal(go.dataset.goto);                       // navigation entre notions
+});
+document.addEventListener("click", e => {
+  if (dlg.contains(e.target)) return;
+  const el = e.target.closest("[data-modal]");
+  if (el) openModal(el.dataset.modal);
+});
+
+/* ------------------------------------------------------------------
+   Lignes entre les éléments (SVG redessiné à chaque redimensionnement)
+   Chaque arête : [de, vers, couleur, libellé, pointillé]
+------------------------------------------------------------------- */
+const EDGES = {
+  "d-flux": [
+    ["api", "prod", C.producer, "GET"],
+    ["prod", "p0", C.producer, ""], ["prod", "p1", C.producer, "produce()"], ["prod", "p2", C.producer, ""],
+    ["prod", "wm", C.state, "après flush()", true],
+    ["p0", "tA", C.consumer, ""], ["p1", "tB", C.consumer, ""], ["p2", "tC", C.consumer, ""],
+    ["p0", "al", C.group, ""], ["p1", "al", C.group, ""], ["p2", "al", C.group, ""],
+    ["tA", "pg", C.consumer, ""], ["tB", "pg", C.consumer, "UPSERT"], ["tC", "pg", C.consumer, ""],
+    ["al", "notif", C.group, ""],
+    ["gT", "co", C.state, "commit", true], ["gA", "co", C.state, "commit", true]
+  ],
+  "d-carte": [
+    ["c-prod", "c-cle", C.producer, "fournit"],
+    ["c-cle", "c-hash", C.partition, ""],
+    ["c-hash", "c-part", C.partition, "choisit"],
+    ["c-part", "c-ordre", C.partition, "garantit"],
+    ["c-prod", "c-wm", C.state, "retient", true],
+    ["c-part", "c-app", C.topic, "est un journal"],
+    ["c-app", "c-dup", C.danger, ""],
+    ["c-dup", "c-ups", C.danger, "impose"],
+    ["c-nbp", "c-hash", C.danger, "N dans la formule"],
+    ["c-nbp", "c-par", C.group, "fixe"],
+    ["c-par", "c-grp", C.group, ""],
+    ["c-part", "c-off", C.partition, "numérote"],
+    ["c-off", "c-com", C.state, ""],
+    ["c-grp", "c-cons", C.group, "contient"],
+    ["c-cons", "c-com", C.state, "commite", true],
+    ["c-cons", "c-ups", C.consumer, "fait"]
+  ]
+};
+
+function rel(el, box) {
+  const r = el.getBoundingClientRect();
+  return { l: r.left - box.left, r: r.right - box.left, t: r.top - box.top, b: r.bottom - box.top,
+           cx: (r.left + r.right) / 2 - box.left, cy: (r.top + r.bottom) / 2 - box.top };
+}
+
+function draw(id) {
+  const d = document.getElementById(id);
+  const svg = d.querySelector("svg.links");
+  const box = d.getBoundingClientRect();
+  svg.setAttribute("width", box.width);
+  svg.setAttribute("height", box.height);
+  svg.setAttribute("viewBox", "0 0 " + box.width + " " + box.height);
+  const ns = "http://www.w3.org/2000/svg";
+  let defs = "<defs>";
+  const colors = [...new Set(EDGES[id].map(e => e[2]))];
+  colors.forEach((c, i) => {
+    defs += '<marker id="' + id + '-m' + i + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+            '<path d="M0,0 L10,5 L0,10 z" style="fill:' + c + ';stroke:none;opacity:1"/></marker>';
+  });
+  svg.innerHTML = defs + "</defs>";
+
+  EDGES[id].forEach(([a, b, color, label, dashed]) => {
+    const ea = d.querySelector('[data-node="' + a + '"]');
+    const eb = d.querySelector('[data-node="' + b + '"]');
+    if (!ea || !eb) return;
+    const A = rel(ea, box), B = rel(eb, box);
+    let x1, y1, x2, y2, path;
+    if (B.l >= A.r - 4) {                 // cible à droite
+      x1 = A.r; y1 = A.cy; x2 = B.l; y2 = B.cy;
+      const k = Math.max(30, (x2 - x1) / 2);
+      path = "M" + x1 + "," + y1 + " C" + (x1 + k) + "," + y1 + " " + (x2 - k) + "," + y2 + " " + x2 + "," + y2;
+    } else if (B.r <= A.l + 4) {          // cible à gauche
+      x1 = A.l; y1 = A.cy; x2 = B.r; y2 = B.cy;
+      const k = Math.max(30, (x1 - x2) / 2);
+      path = "M" + x1 + "," + y1 + " C" + (x1 - k) + "," + y1 + " " + (x2 + k) + "," + y2 + " " + x2 + "," + y2;
+    } else if (B.t >= A.b - 4) {          // cible en dessous
+      x1 = A.cx; y1 = A.b; x2 = B.cx; y2 = B.t;
+      const k = Math.max(20, (y2 - y1) / 2);
+      path = "M" + x1 + "," + y1 + " C" + x1 + "," + (y1 + k) + " " + x2 + "," + (y2 - k) + " " + x2 + "," + y2;
+    } else {                              // cible au-dessus
+      x1 = A.cx; y1 = A.t; x2 = B.cx; y2 = B.b;
+      const k = Math.max(20, (y1 - y2) / 2);
+      path = "M" + x1 + "," + y1 + " C" + x1 + "," + (y1 - k) + " " + x2 + "," + (y2 + k) + " " + x2 + "," + y2;
+    }
+    const p = document.createElementNS(ns, "path");
+    p.setAttribute("d", path);
+    p.style.stroke = color;
+    if (dashed) p.setAttribute("stroke-dasharray", "6 5");
+    p.setAttribute("marker-end", "url(#" + id + "-m" + colors.indexOf(color) + ")");
+    p.dataset.a = a; p.dataset.b = b;
+    svg.appendChild(p);
+    if (label) {
+      const t = document.createElementNS(ns, "text");
+      t.setAttribute("x", (x1 + x2) / 2);
+      t.setAttribute("y", (y1 + y2) / 2 - 6);
+      t.setAttribute("text-anchor", "middle");
+      t.textContent = label;
+      t.dataset.a = a; t.dataset.b = b;
+      svg.appendChild(t);
+    }
+  });
+}
+
+/* Survol : on met en avant l'élément, ses arêtes et ses voisins.
+   Survoler un cadre (topic, groupe) met aussi en avant ce qu'il contient. */
+function setupHover(id) {
+  const d = document.getElementById(id);
+  d.querySelectorAll("[data-node]").forEach(n => {
+    n.addEventListener("mouseenter", e => {
+      e.stopPropagation();
+      const ids = new Set([n.dataset.node]);
+      n.querySelectorAll("[data-node]").forEach(c => ids.add(c.dataset.node));
+      const parent = n.parentElement.closest("[data-node]");
+      if (parent) ids.add(parent.dataset.node);
+      d.classList.add("focus");
+      const on = new Set(ids);
+      d.querySelectorAll("svg path[data-a], svg text[data-a]").forEach(el => {
+        const hit = ids.has(el.dataset.a) || ids.has(el.dataset.b);
+        el.classList.toggle("on", hit);
+        if (hit) { on.add(el.dataset.a); on.add(el.dataset.b); }
+      });
+      d.querySelectorAll(".node").forEach(x => x.classList.toggle("on", on.has(x.dataset.node) ||
+        (x.closest("[data-node]") && on.has(x.closest("[data-node]").dataset.node) && ids.has(x.closest("[data-node]").dataset.node))));
+    });
+    n.addEventListener("mouseleave", () => {
+      d.classList.remove("focus");
+      d.querySelectorAll(".on").forEach(x => x.classList.remove("on"));
+    });
+  });
+}
+
+function drawAll() { Object.keys(EDGES).forEach(draw); }
+window.addEventListener("load", () => {
+  drawAll();
+  Object.keys(EDGES).forEach(setupHover);
+  const ro = new ResizeObserver(drawAll);
+  Object.keys(EDGES).forEach(id => ro.observe(document.getElementById(id)));
+});
+window.addEventListener("resize", drawAll);
+</script>
+</body>
+</html>

@@ -4,3 +4,9 @@
 __pycache__/
 .venv/
 data/
+
+# Bases SQLite des labos
+*.db
+
+# Captures brutes Bluesky (contiennent des posts de vraies personnes)
+bluesky_project/data/

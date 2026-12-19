@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organiser ses topics · Bluesky × Kafka</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="theme.css">
+<style>
+  /* ---------- puces « message » ---------- */
+  .msg{display:inline-flex;align-items:center;gap:4px;border:2px solid var(--encre);border-radius:10px;padding:2px 8px;
+       font:700 .78rem/1.3 ui-monospace,monospace;background:#fff;white-space:nowrap;transition:opacity .3s,transform .3s}
+  .msg.like{background:#ffd6e0} .msg.post{background:#cfe6ff} .msg.follow{background:#d9f5c6}
+  .msg.lu{opacity:.35}
+  .msg.neuf{animation:pop .45s}
+  @keyframes pop{0%{transform:scale(.4)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
+  .msg.curseur{outline:3px solid var(--corail);outline-offset:2px}
+
+  /* ---------- scène d'animation ---------- */
+  .scene{border:var(--bord);box-shadow:var(--ombre);border-radius:26px;background:#fff;padding:20px 22px;margin-top:16px}
+  .commandes{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px}
+  .commandes button{font:600 .92rem var(--titre);border:2px solid var(--encre);box-shadow:3px 3px 0 var(--encre);border-radius:12px;
+                    background:var(--p-jaune);padding:5px 14px;cursor:pointer}
+  .commandes button:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--encre)}
+  .commandes button:disabled{opacity:.4;cursor:default;transform:none;box-shadow:3px 3px 0 var(--encre)}
+  .commandes button.on{background:var(--corail);color:#fff}
+  .commandes .compteur{font-family:var(--titre);color:var(--muted);margin-left:auto}
+  .explication{border:2px dashed var(--encre);border-radius:16px;padding:10px 14px;background:var(--p-violet);margin-top:16px;min-height:52px}
+
+  .zone{border:2px solid var(--encre);border-radius:18px;padding:10px 12px;background:var(--fond,#fff)}
+  .zone > .titre-z{font-family:var(--titre);font-weight:600;margin-bottom:6px;display:flex;justify-content:space-between;gap:8px}
+  .zone .contenu{display:flex;flex-wrap:wrap;gap:6px;min-height:30px}
+  .zone.actif{box-shadow:0 0 0 4px var(--corail)}
+
+  /* routage */
+  .routage{display:grid;grid-template-columns:1.3fr auto 1fr;gap:16px;align-items:center}
+  .routeur{border:var(--bord);border-radius:50%;width:120px;height:120px;display:grid;place-items:center;text-align:center;
+           background:var(--p-orange);font-family:var(--titre);font-weight:600;box-shadow:var(--ombre-p)}
+  .routeur small{display:block;font-family:"Nunito";font-weight:400;font-size:.75rem}
+  .colonne{display:flex;flex-direction:column;gap:10px}
+  @media (max-width:860px){.routage{grid-template-columns:1fr}}
+
+
+  /* routage v2 : topics à gauche (dans le broker), programmes à droite, flèches en SVG */
+  .routage2{position:relative;display:grid;grid-template-columns:1.35fr 200px 1fr;row-gap:16px;padding:26px 6px 6px}
+  .routage2 > *{position:relative;z-index:1}
+  .routage2 svg.fl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:2}
+  .routage2 .gauche{grid-column:1} .routage2 .droite{grid-column:3}
+  .cadre{grid-row:1 / 6;border:3px dashed var(--encre);border-radius:24px;margin:-22px -12px -10px;z-index:0 !important;position:relative}
+  .cadre span{position:absolute;top:-14px;left:16px;background:#fff;border:2px solid var(--encre);border-radius:99px;padding:0 12px;font:600 .82rem var(--titre)}
+  .cadre.g{grid-column:1} .cadre.d{grid-column:3;border-color:#b06a2a}
+  .prog{border:var(--bord);border-radius:18px;padding:8px 12px;background:var(--p-vert);align-self:center}
+  .prog b{font-family:var(--titre)} .prog small{display:block;color:var(--muted);font-size:.78rem}
+  .prog.routeur2{background:var(--p-orange);border-style:dashed}
+  .prog.actif{box-shadow:0 0 0 4px var(--corail)}
+  svg.fl path{fill:none;stroke:var(--encre);stroke-width:2.5;opacity:.55;transition:all .25s}
+  svg.fl path.ecrit{stroke:#c2410c;stroke-dasharray:7 5}
+  svg.fl path.on{stroke:var(--corail);stroke-width:4.5;opacity:1;animation:defile .6s linear infinite}
+  @keyframes defile{to{stroke-dashoffset:-24}}
+  svg.fl text{font:700 12px "Nunito",sans-serif;fill:var(--encre);paint-order:stroke;stroke:#fff;stroke-width:4px}
+  svg.fl text.on{fill:var(--corail)}
+  @media (max-width:860px){.routage2{grid-template-columns:1fr 60px 1fr}}
+
+  /* médaillon */
+  .chaine{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .chaine .n{border:var(--bord);border-radius:18px;padding:10px 12px;background:#fff;text-align:center;min-width:120px;transition:box-shadow .2s,transform .2s}
+  .chaine .n small{display:block;color:var(--muted);font-size:.75rem}
+  .chaine .n b{font-family:var(--titre)}
+  .chaine .n.prog{border-style:dashed;background:var(--p-orange)}
+  .chaine .n.bronze{background:#f3d9c0} .chaine .n.argent{background:#e5e7ef} .chaine .n.or{background:#ffe58a}
+  .chaine .n.actif{box-shadow:0 0 0 5px var(--corail);transform:translateY(-3px)}
+  .chaine .f{font-weight:800;font-size:1.3rem}
+  .broker{border:3px dashed var(--encre);border-radius:22px;padding:22px 10px 10px;position:relative;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .broker::before{content:"le broker Kafka : stocke, ne transforme rien";position:absolute;top:-12px;left:14px;background:#fff;border:2px solid var(--encre);
+                  border-radius:99px;padding:0 10px;font:600 .78rem var(--titre)}
+
+  /* ordre */
+  .ordre{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;align-items:start}
+  @media (max-width:860px){.ordre{grid-template-columns:1fr}}
+  .log{font:600 .85rem/1.6 ui-monospace,monospace}
+  .log div.ok{color:#1b8a4c} .log div.ko{color:var(--corail)}
+
+  /* dossiers */
+  .dossiers{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+  .dossier{border:2px solid var(--encre);border-radius:12px;padding:6px 10px;font:600 .82rem ui-monospace,monospace;background:#fff;margin:4px 0}
+  .dossier.chaud{background:#ffe08a}
+</style>
+</head>
+<body>
+
+<!-- ===================== NAVBAR ===================== -->
+<nav class="nav">
+  <a class="brand" href="api-exploration.html"><span>Bluesky × Kafka</span></a>
+  <div class="dropdown" id="dd">
+    <button class="dd-btn" onclick="document.getElementById('dd').classList.toggle('open')">Pages ▾</button>
+    <div class="dd-menu">
+      <a href="architecture.html" style="--c:var(--green)"><i></i>Architecture animée</a>
+      <a href="cheminement.html" style="--c:var(--teal)"><i></i>Cheminement</a>
+      <a href="api-exploration.html" style="--c:var(--sky)"><i></i>M0 — API exploration</a>
+      <a href="m1-producer.html" style="--c:var(--violet)"><i></i>M1 — Faire entrer Bluesky dans Kafka</a>
+      <a href="dashboard-api.html" style="--c:var(--pink)"><i></i>A2 — Backend du dashboard (api.py)</a>
+      <a href="m2-stockage.html" style="--c:#6366f1"><i></i>M2 — Stocker sans perte ni doublon</a>
+      <a href="m3-lag.html" style="--c:var(--red)"><i></i>M3 — Le lag et plusieurs consumers</a>
+      <a href="organiser-topics.html" class="actif" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
+      <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+    </div>
+  </div>
+</nav>
+
+<main class="page">
+
+  <div class="hero">
+    <span class="surtitre" style="--c:var(--p-jaune)">🗂️ Architecture · 19/12</span>
+    <h1>Organiser ses topics</h1>
+    <p>Un topic par source ? Un topic pour plusieurs sources ? Plusieurs types de messages dans un topic ?
+      Et quand on découpe, comment ne rien perdre et garder l'ordre ? Tout part d'une question :
+      <b>« pourquoi le cours veut deux sources dans un seul topic ? »</b></p>
+  </div>
+
+  <div class="alerte" style="--c:var(--orange)"><b>La règle qui résume la page :</b> un topic = <b>un type d'événement</b>, pas une source.
+    Et quand des lecteurs ne veulent qu'une partie, on garde le brut et on dérive des topics triés.</div>
+
+  <!-- ===================== 1 ===================== -->
+  <section class="section jaune">
+    <h2>1 · Pourquoi deux sources dans un seul topic ?</h2>
+    <p>Le cours veut que les <b>consumers dépendent d'un type d'événement, pas d'une source</b>.</p>
+    <div class="grille g2" style="margin-top:14px">
+      <div class="clay rose">
+        <span class="etiquette-clay">un topic par source</span>
+        <h3><span class="croix">✗</span> Chaque consumer connaît chaque source</h3>
+        <div class="terminal">API boutique ─▶ topic boutique ────┐
+Base magasin ─▶ topic magasin ─────┼─▶ consumer « CA »
+Marketplace  ─▶ topic marketplace ─┘   3 topics, 3 formats</div>
+        <div class="nuance"><b>Le coût :</b> une 4ᵉ source = modifier <b>tous</b> les consumers.</div>
+      </div>
+      <div class="clay vert">
+        <span class="etiquette-clay">un topic + une enveloppe</span>
+        <h3><span class="coche">✓</span> Les consumers ignorent d'où ça vient</h3>
+        <div class="terminal">API boutique ─to_event()─┐
+Base magasin ─to_event()─┼─▶ commandes.v1 ─▶ CA, stock, fraude
+Marketplace  ─to_event()─┘   1 topic, 1 format</div>
+        <div class="nuance"><b>Le gain :</b> une 4ᵉ source = écrire un connecteur. Les consumers ne changent pas d'une ligne.</div>
+      </div>
+    </div>
+    <div class="grille g2" style="margin-top:20px">
+      <div class="clay"><h3>La forme ne compte pas</h3>CSV, JSON, XML : <code>to_event()</code> efface la forme. Dans Kafka, tout est la même enveloppe <code>{source, event_id, timestamp, schema_version, payload}</code>.</div>
+      <div class="clay"><h3>Le sens, si</h3>Deux sources vont ensemble si elles racontent <b>la même chose</b> (des commandes). Bluesky + Wikimedia : rien en commun dans le <code>payload</code> → deux topics.</div>
+    </div>
+  </section>
+
+  <!-- ===================== 2 ===================== -->
+  <h2>2 · Des cas réels</h2>
+  <div class="grille g3" style="margin-top:14px">
+    <div class="clay bleu"><span class="etiquette-clay">commandes</span><h3>🛒 Multicanal</h3>Site web (API), caisses (base SQL), Amazon (API). Chiffre d'affaires et stock en direct, quel que soit le canal.</div>
+    <div class="clay violet"><span class="etiquette-clay">commandes</span><h3>🔁 Migration</h3>L'ancien système (lu par CDC) et le nouveau (API) tournent en parallèle des mois. Les consumers ne voient pas la migration.
+      <div class="nuance"><b>Piège :</b> la même commande écrite deux fois → <code>event_id</code> déterministe + UPSERT (comme M2).</div></div>
+    <div class="clay rose"><span class="etiquette-clay">paiements</span><h3>💳 Paiements</h3>Stripe (webhooks) et PayPal (API), deux formats très différents. Compta et fraude lisent un seul format.</div>
+    <div class="clay vert"><span class="etiquette-clay">mesures</span><h3>🌡️ Capteurs</h3>Thermomètres de 3 marques. Une seule chaîne de traitement et d'alerte.</div>
+    <div class="clay jaune"><span class="etiquette-clay">logs</span><h3>📜 Logs</h3>Des dizaines de services → un topic → recherche centralisée (Elasticsearch).</div>
+    <div class="clay orange"><span class="etiquette-clay">bonus</span><h3>🔢 L'ordre entre sources</h3>Même clé (<code>client_id</code>) dans les deux sources → même partition → « commande créée » toujours lue avant « paiement reçu ».</div>
+  </div>
+
+  <!-- ===================== 3 ===================== -->
+  <section class="section bleue">
+    <h2>3 · Plusieurs types de messages dans un topic</h2>
+    <p>L'inverse existe aussi, et tu le fais déjà : <code>bluesky.jetstream.v1</code> mélange likes, posts, follows, reposts… en création, modification, suppression.</p>
+    <div class="grille g2" style="margin-top:14px">
+      <div class="clay">
+        <h3>🦋 Bluesky</h3>
+        <div class="cases"><span class="msg post">post créé · alice</span><span class="msg like">like · bob</span><span class="msg post">post supprimé · alice</span></div>
+        <p>Clé <code>did</code> → les événements d'Alice sont dans <b>une</b> partition, dans l'ordre. Séparés en deux topics, la suppression pourrait être lue avant la création.</p>
+      </div>
+      <div class="clay">
+        <h3>📦 La vie d'une commande</h3>
+        <div class="cases"><span class="msg">créée</span>→<span class="msg">payée</span>→<span class="msg">expédiée</span>→<span class="msg">annulée</span></div>
+        <p>Clé <code>commande_id</code>. Il faut les lire dans l'ordre : on n'expédie pas une commande annulée. C'est l'<b>event sourcing</b>. Le champ <code>event_type</code> dit au consumer quel type il lit.</p>
+      </div>
+    </div>
+    <div class="alerte" style="--c:var(--sky);margin-top:18px"><b>On regroupe des types différents quand l'ordre entre eux compte</b> pour une même entité (un compte, une commande).</div>
+  </section>
+
+  <!-- ===================== 4 ===================== -->
+  <h2>4 · Quand séparer quand même</h2>
+  <table style="margin-top:12px">
+    <tr><th>On sépare si…</th><th>Exemple</th></tr>
+    <tr><td>les consumers ne veulent que <b>leur</b> type</td><td>le consumer « hashtags » ne veut que les posts : sur le brut, il jette la grande majorité de ce qu'il reçoit</td></tr>
+    <tr><td>les volumes sont <b>très</b> différents</td><td>~65 % de likes chez Bluesky : ils noient les rares follows</td></tr>
+    <tr><td>il faut une <b>rétention</b> différente</td><td>paiements gardés 7 ans, clics gardés 24 h (la rétention se règle par topic)</td></tr>
+    <tr><td>il faut des <b>droits d'accès</b> différents</td><td>les paiements lisibles par la compta seulement (les droits se règlent par topic)</td></tr>
+  </table>
+
+  <!-- ===================== 5 ROUTAGE ===================== -->
+  <section class="section jaune">
+    <h2>5 · Les deux à la fois : le routage</h2>
+    <p>On garde le topic brut, et un script à nous, le <b>routeur</b>, le lit (consumer) et réécrit chaque message dans le topic de son type (producer).
+      C'est ton milestone <b>M4</b>. Clique pour voir les messages passer.</p>
+    <div class="scene" id="anim-routage">
+      <div class="commandes">
+        <button data-a="prec">◀ Précédent</button>
+        <button data-a="suiv">Message suivant ▶</button>
+        <button data-a="auto">▶▶ Lecture auto</button>
+        <button data-a="zero">↺ Recommencer</button>
+        <span class="compteur"></span>
+      </div>
+      <div class="routage2" id="rt">
+        <div class="cadre g"><span>🗄️ le broker : il stocke les topics</span></div>
+        <div class="cadre d"><span>🐍 nos programmes (consumers)</span></div>
+        <div class="zone gauche" id="t-brut" style="grid-row:1 / 3;--fond:#f3d9c0">
+          <div class="titre-z"><span>bluesky.jetstream.v1 (brut)</span><small>tout, mélangé</small></div>
+          <div class="contenu" data-z="brut"></div></div>
+        <div class="zone gauche" id="t-like" style="grid-row:3"><div class="titre-z"><span>bluesky.likes.v1</span></div><div class="contenu" data-z="like"></div></div>
+        <div class="zone gauche" id="t-post" style="grid-row:4"><div class="titre-z"><span>bluesky.posts.v1</span></div><div class="contenu" data-z="post"></div></div>
+        <div class="zone gauche" id="t-follow" style="grid-row:5"><div class="titre-z"><span>bluesky.follows.v1</span></div><div class="contenu" data-z="follow"></div></div>
+
+        <div class="prog droite" id="c-stock" style="grid-row:1"><b>g_stockage · dashboard</b><small>lisent tout le brut (M2, A2)</small></div>
+        <div class="prog droite routeur2" id="c-rout" style="grid-row:2"><b>g_routage (le routeur)</b><small>consumer du brut + producer vers les topics triés</small></div>
+        <div class="prog droite" id="c-like" style="grid-row:3"><b>stats</b><small>ne reçoit que des likes</small></div>
+        <div class="prog droite" id="c-post" style="grid-row:4"><b>hashtags · langues</b><small>ne reçoit que des posts</small></div>
+        <div class="prog droite" id="c-follow" style="grid-row:5"><b>alertes</b><small>ne reçoit que des follows</small></div>
+        <svg class="fl" id="rt-svg"></svg>
+      </div>
+      <div class="legende-cases">
+        <span><svg width="40" height="10"><line x1="0" y1="5" x2="40" y2="5" stroke="#2a2140" stroke-width="2.5"/></svg> un consumer <b>lit</b> (poll)</span>
+        <span><svg width="40" height="10"><line x1="0" y1="5" x2="40" y2="5" stroke="#c2410c" stroke-width="2.5" stroke-dasharray="7 5"/></svg> le routeur <b>écrit</b> (produce)</span>
+        <span><svg width="40" height="10"><line x1="0" y1="5" x2="40" y2="5" stroke="#ff6b4a" stroke-width="4.5"/></svg> le trajet du message en cours</span>
+      </div>
+      <div class="explication"></div>
+    </div>
+
+    <h3 style="font-family:var(--titre);margin-top:26px">Pourquoi garder le brut ?</h3>
+    <div class="grille g2" style="margin-top:10px">
+      <div class="clay"><b>Des consumers veulent tout</b> — <code>g_stockage</code> archive tout. Sans brut, il s'abonnerait à 5 topics.</div>
+      <div class="clay"><b>L'ordre entre types</b> — post créé puis supprimé : dans le brut, même partition, dans l'ordre.</div>
+      <div class="clay"><b>Le rejeu</b> — un nouveau topic demain (« blocks ») ? Le routeur relit le brut et le remplit.</div>
+      <div class="clay"><b>Un producer simple</b> — <code>producer.py</code> ne sait rien du tri, il ne change pas.</div>
+    </div>
+    <div class="clay rose" style="margin-top:14px"><h3>Le prix</h3>Les données stockées <b>deux fois</b> · un processus de plus à surveiller (s'il plante, les topics triés prennent du lag, le brut continue) · un léger délai pour les consumers spécialisés.</div>
+  </section>
+
+  <!-- ===================== 6 PARTITIONS ===================== -->
+  <h2>6 · « Partition 3 » dans deux topics : la même partition ?</h2>
+  <p><b>Non.</b> Le <code>did</code> donne un <b>numéro</b> (<code>murmur2(did) % 6</code>), et ce numéro n'a de sens qu'<b>à l'intérieur du topic</b> où on écrit.
+    Une partition = le couple <b>(topic, numéro)</b>.</p>
+  <div class="grille g2" style="margin-top:14px">
+    <div class="clay">
+      <h3>Sur le disque du broker</h3>
+      <p>Chaque partition est un <b>dossier à elle</b>, nommé <code>&lt;topic&gt;-&lt;numéro&gt;</code> :</p>
+      <div class="dossiers">
+        <div><div class="dossier">bluesky.jetstream.v1-0/</div><div class="dossier">…</div><div class="dossier chaud">bluesky.jetstream.v1-3/</div><div class="dossier">…</div></div>
+        <div><div class="dossier">bluesky.likes.v1-0/</div><div class="dossier">…</div><div class="dossier chaud">bluesky.likes.v1-3/</div><div class="dossier">…</div></div>
+      </div>
+      <p class="note">Un message est ajouté au bout du <code>.log</code> d'<b>un seul</b> dossier. Le brut ne peut pas déborder chez un autre topic.</p>
+    </div>
+    <div class="clay">
+      <h3>Le like d'Alice, deux fois</h3>
+      <table class="mini" style="box-shadow:none">
+        <tr><th>Écrit par</th><th>Partition réelle</th><th>Offset</th></tr>
+        <tr><td>producer.py</td><td><code>bluesky.jetstream.v1-3</code></td><td>18 565</td></tr>
+        <tr><td>le routeur</td><td><code>bluesky.likes.v1-3</code></td><td>4 210</td></tr>
+      </table>
+      <div class="nuance"><b>Même numéro, voulu :</b> même <code>did</code> → même numéro dans les deux topics → ordre par compte conservé.
+        Mais deux partitions, deux fichiers, deux suites d'offsets.</div>
+    </div>
+  </div>
+
+  <!-- ===================== 7 MÉDAILLON ===================== -->
+  <section class="section bleue">
+    <h2>7 · Bronze, argent, or : suivre un like de bout en bout</h2>
+    <p>Bronze, argent, or ne sont pas des programmes : ce sont <b>trois états de la même donnée</b>, de plus en plus préparée.
+      Ce sont toujours des <b>programmes à nous</b> qui lisent un topic, travaillent, puis écrivent ailleurs.</p>
+    <div class="scene" id="anim-medaillon">
+      <div class="commandes">
+        <button data-a="prec">◀ Précédent</button>
+        <button data-a="suiv">Étape suivante ▶</button>
+        <button data-a="auto">▶▶ Lecture auto</button>
+        <button data-a="zero">↺ Recommencer</button>
+        <span class="compteur"></span>
+      </div>
+      <div class="chaine">
+        <div class="n prog" data-n="0"><small>programme</small><b>producer.py</b></div><span class="f">→</span>
+        <div class="broker">
+          <div class="n bronze" data-n="1"><small>🥉 bronze · topic</small><b>jetstream.v1</b></div><span class="f">→</span>
+          <div class="n prog" data-n="2"><small>programme</small><b>routeur</b></div><span class="f">→</span>
+          <div class="n argent" data-n="3"><small>🥈 argent · topic</small><b>likes.v1</b></div>
+        </div><span class="f">→</span>
+        <div class="n prog" data-n="4"><small>programme</small><b>consumer stats</b></div><span class="f">→</span>
+        <div class="n or" data-n="5"><small>🥇 or · table</small><b>10:42 → 17 520</b></div>
+      </div>
+      <div class="explication"></div>
+    </div>
+    <p class="note">Le routeur est dessiné « dans » le broker pour la lisibilité, mais c'est un processus à part, sur ta machine. Le broker ne fait que <b>garder</b> les topics bronze et argent.</p>
+  </section>
+
+  <!-- ===================== 8 AMONT / AVAL ===================== -->
+  <h2>8 · Trier en amont ou en aval ?</h2>
+  <p>On pourrait faire trier <code>producer.py</code> directement. C'est l'<b>ETL</b> (transformer avant de charger).
+    Le choix courant pour les flux est l'<b>ELT</b> : charger le brut, transformer après.</p>
+  <div class="grille g2" style="margin-top:14px">
+    <div class="clay rose">
+      <span class="etiquette-clay">trier dans le producer (ETL)</span>
+      <h3><span class="croix">✗</span> Ce qu'on perd</h3>
+      <p><b>Le filet de sécurité</b> : un bug de tri (un nouveau type ajouté par Bluesky) = messages perdus pour toujours.</p>
+      <p><b>La stabilité</b> : modifier le tri = redémarrer le collecteur = trou dans les données.</p>
+      <div class="nuance"><b>Ce qu'on gagne :</b> un programme de moins, pas de double stockage. Valable si les types sont stables et le volume énorme. Jetstream le permet même côté source (<code>wantedCollections</code>).</div>
+    </div>
+    <div class="clay vert">
+      <span class="etiquette-clay">brut puis routeur (ELT)</span>
+      <h3><span class="coche">✓</span> Le collecteur reste bête</h3>
+      <p>Son seul travail : faire entrer la donnée vite et sans perte.</p>
+      <p>Toute l'intelligence vient après, dans des programmes qu'on peut <b>arrêter, corriger, relancer</b> : le brut continue de se remplir, le routeur rattrape son lag, et on peut rejouer.</p>
+    </div>
+  </div>
+
+  <!-- ===================== 9 ORDRE ===================== -->
+  <section class="section jaune">
+    <h2>9 · L'ordre : chaque maillon doit le respecter</h2>
+    <p>Kafka garantit l'ordre <b>dans une partition</b>, pas entre deux. Alice publie un post ①, puis le supprime ②. Suis-les à travers le routeur.</p>
+    <div class="scene" id="anim-ordre">
+      <div class="commandes">
+        <button data-mode="ok" class="on">✓ Cas qui marche (clé gardée)</button>
+        <button data-mode="ko">✗ Cas qui casse (clé perdue)</button>
+        <button data-a="prec">◀ Précédent</button>
+        <button data-a="suiv">Étape suivante ▶</button>
+        <button data-a="zero">↺ Recommencer</button>
+        <span class="compteur"></span>
+      </div>
+      <div class="ordre">
+        <div class="zone" style="--fond:#f3d9c0" data-p="brut"><div class="titre-z"><span>jetstream.v1-3</span><small>brut</small></div><div class="contenu"></div></div>
+        <div class="colonne">
+          <div class="zone" data-p="p1"><div class="titre-z"><span>posts.v1-1</span></div><div class="contenu"></div></div>
+          <div class="zone" data-p="p3"><div class="titre-z"><span>posts.v1-3</span></div><div class="contenu"></div></div>
+          <div class="zone" data-p="p4"><div class="titre-z"><span>posts.v1-4</span></div><div class="contenu"></div></div>
+        </div>
+        <div class="zone" data-p="conso"><div class="titre-z"><span>ce que voit le consumer</span></div><div class="log"></div></div>
+      </div>
+      <div class="explication"></div>
+    </div>
+    <table style="margin-top:22px">
+      <tr><th>Maillon</th><th>La règle</th><th>Pourquoi</th></tr>
+      <tr><td>producer.py → brut</td><td>clé <code>did</code> + <code>enable.idempotence</code></td><td>même compte → même partition ; un message renvoyé après erreur ne passe pas devant le suivant</td></tr>
+      <tr><td>le routeur lit</td><td>un consumer par partition (Kafka le garantit dans un groupe)</td><td>chaque partition est lue dans l'ordre des offsets</td></tr>
+      <tr><td>le routeur écrit</td><td><b>garder la clé <code>did</code></b> + idempotence + écrire dans l'ordre lu</td><td>même compte → même partition dans <code>posts.v1</code></td></tr>
+      <tr><td>le routeur commite</td><td><b>après</b> confirmation des écritures</td><td>sinon perte (M2) ; doublons possibles, absorbés par l'<code>event_id</code></td></tr>
+    </table>
+    <div class="grille g2" style="margin-top:16px">
+      <div class="clay"><h3>❓ 2 routeurs dans g_routage ?</h3>Ça ne casse pas l'ordre : chaque partition n'est lue que par l'un des deux, donc tous les messages d'Alice passent par le même.</div>
+      <div class="clay rose"><h3>⚠️ La limite</h3>Ordre garanti <b>dans</b> chaque topic dérivé, <b>pas entre</b> deux : un consumer de <code>posts.v1</code> + <code>likes.v1</code> peut voir un like avant le post. Si ça compte, ces types restent ensemble.</div>
+    </div>
+  </section>
+
+  <!-- ===================== 10 PIÈGE APPLI ===================== -->
+  <h2>10 · Le piège côté application : un like, deux endroits</h2>
+  <div class="grille g2" style="margin-top:14px">
+    <div class="clay">
+      <h3>Pas de mélange dans les partitions…</h3>
+      Une partition appartient à <b>un</b> topic : le brut et les topics triés ne se mélangent jamais (section 6).
+    </div>
+    <div class="clay orange">
+      <h3>…mais un même like existe deux fois</h3>
+      Dans <code>jetstream.v1</code> (avec tout le reste) et dans <code>likes.v1</code> (trié, un peu plus tard).
+      <div class="nuance"><b>Règle :</b> chaque consumer choisit <b>une seule</b> des deux sources. S'il lit les deux, il compte chaque like deux fois. Filet : le like garde le <b>même <code>event_id</code></b> dans les deux topics.</div>
+    </div>
+  </div>
+
+  <!-- ===================== 11 PROS ===================== -->
+  <section class="section bleue">
+    <h2>11 · Ce que font les pros</h2>
+    <p>Le même schéma (architecture <b>médaillon</b>), avec des outils plus costauds à chaque étage :</p>
+    <table style="margin-top:12px">
+      <tr><th>Étage</th><th>Ton projet</th><th>En entreprise</th><th>Pourquoi</th></tr>
+      <tr><td>format</td><td>JSON</td><td>Avro / Protobuf + Schema Registry</td><td>compact, schéma vérifié</td></tr>
+      <tr><td>tri / routage</td><td>script Python (M4)</td><td>Flink, Kafka Streams, ksqlDB</td><td>parallélisme, reprise, fenêtres de temps gérés par l'outil</td></tr>
+      <tr><td>archiver le brut</td><td>SQLite</td><td>S3 via Kafka Connect</td><td>stockage quasi illimité, relisible par Spark</td></tr>
+      <tr><td>dashboard</td><td>SQLite + FastAPI</td><td>ClickHouse, Druid, Pinot</td><td>agrégats sur des milliards de lignes</td></tr>
+      <tr><td>recherche</td><td>—</td><td>Elasticsearch / OpenSearch</td><td>plein texte</td></tr>
+    </table>
+    <div class="grille g2" style="margin-top:18px">
+      <div class="clay"><h3>🦋 Bluesky lui-même</h3>Le vrai flux (firehose) est binaire et contient tout. <b>Jetstream</b> est construit par-dessus : JSON + filtre par type (<code>wantedCollections</code>). Brut → trié.</div>
+      <div class="clay"><h3>📚 Wikimedia</h3>Un flux public <b>par type</b> (<code>page-create</code>, <code>recentchange</code>…), alimenté par leur Kafka interne.</div>
+    </div>
+  </section>
+
+  <p class="note">Voir aussi : <a class="lien-btn" style="--c:var(--red)" href="m3-lag.html">M3 — lag et plusieurs consumers</a> · <a class="lien-btn" style="--c:var(--orange)" href="notions.html">Notions</a></p>
+</main>
+
+<script>
+  document.addEventListener("click", e => {
+    const dd = document.getElementById("dd");
+    if (!dd.contains(e.target)) dd.classList.remove("open");
+  });
+
+  // ---------- petit moteur « pas à pas » : etapes = nombre d'étapes, rendre(i) dessine l'étape i ----------
+  function pasAPas(id, etapes, rendre, auto_ms = 1300) {
+    const scene = document.getElementById(id);
+    let i = 0, minuteur = null;
+    const btn = a => scene.querySelector(`[data-a="${a}"]`);
+    function maj() {
+      rendre(i);
+      scene.querySelector(".compteur").textContent = `étape ${i} / ${etapes() - 1}`;
+      if (btn("prec")) btn("prec").disabled = i === 0;
+      btn("suiv").disabled = i === etapes() - 1;
+    }
+    function stop() { clearInterval(minuteur); minuteur = null; if (btn("auto")) btn("auto").classList.remove("on"); }
+    btn("prec") && (btn("prec").onclick = () => { stop(); i = Math.max(0, i - 1); maj(); });
+    btn("suiv").onclick = () => { stop(); i = Math.min(etapes() - 1, i + 1); maj(); };
+    btn("zero").onclick = () => { stop(); i = 0; maj(); };
+    btn("auto") && (btn("auto").onclick = () => {
+      if (minuteur) return stop();
+      if (i === etapes() - 1) i = 0;
+      btn("auto").classList.add("on");
+      minuteur = setInterval(() => { if (i >= etapes() - 1) return stop(); i++; maj(); }, auto_ms);
+    });
+    maj();
+    return { reset: () => { stop(); i = 0; maj(); } };
+  }
+
+  // ---------- Animation 1 : le routage ----------
+  (() => {
+    const msgs = [["like","bob"],["post","alice"],["like","carol"],["follow","alice"],["like","dan"],
+                  ["post","bob"],["like","alice"],["follow","eve"],["like","bob"],["post","carol"]];
+    const sc = document.getElementById("anim-routage");
+    const z = k => sc.querySelector(`[data-z="${k}"]`);
+    const puce = ([t, k], o, cls = "") => `<span class="msg ${t} ${cls}">${t} · ${k} <small>#${o}</small></span>`;
+    // ---- les flèches : [de, vers, type (lit/ecrit), étiquette, clé d'activation]
+    const FL = [["t-brut","c-stock","lit","lit tout",null],["t-brut","c-rout","lit","① lit (poll)","rout"],
+                ["c-rout","t-like","ecrit","② réécrit","like"],["c-rout","t-post","ecrit","② réécrit","post"],["c-rout","t-follow","ecrit","② réécrit","follow"],
+                ["t-like","c-like","lit","lit",null],["t-post","c-post","lit","lit",null],["t-follow","c-follow","lit","lit",null]];
+    let typeActif = null;
+    function fleches() {
+      const box = document.getElementById("rt"), svg = document.getElementById("rt-svg"), o = box.getBoundingClientRect();
+      const r = id => { const b = document.getElementById(id).getBoundingClientRect();
+        return {l:b.left-o.left, r:b.right-o.left, t:b.top-o.top, b:b.bottom-o.top, cx:(b.left+b.right)/2-o.left, cy:(b.top+b.bottom)/2-o.top}; };
+      const borne = (v, a, b) => Math.max(a, Math.min(b, v));
+      let html = `<defs><marker id="pt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`;
+      for (const [de, vers, sorte, lbl, cle] of FL) {
+        const a = r(de), b = r(vers), versDroite = a.cx < b.cx;
+        const sx = versDroite ? a.r : a.l, ex = versDroite ? b.l : b.r;
+        const sy = borne(b.cy, a.t + 16, a.b - 16), ey = borne(sy, b.t + 16, b.b - 16);
+        const d = (ex - sx) * 0.5;
+        const on = typeActif && (cle === "rout" || cle === typeActif);
+        html += `<path class="${sorte === "ecrit" ? "ecrit" : ""} ${on ? "on" : ""}" marker-end="url(#pt)" d="M${sx},${sy} C${sx + d},${sy} ${ex - d},${ey} ${ex},${ey}"/>`;
+        html += `<text class="${on ? "on" : ""}" x="${(sx + ex) / 2}" y="${(sy + ey) / 2 - 6}" text-anchor="middle">${lbl}</text>`;
+      }
+      svg.innerHTML = html;
+    }
+    new ResizeObserver(fleches).observe(document.getElementById("rt"));
+    window.addEventListener("load", fleches);
+    pasAPas("anim-routage", () => msgs.length + 1, i => {
+      z("brut").innerHTML = msgs.map((m, o) => puce(m, o, (o < i ? "lu " : "") + (o === i ? "curseur" : ""))).join("");
+      for (const t of ["like","post","follow"])
+        z(t).innerHTML = msgs.map((m, o) => [m, o]).filter(([m, o]) => o < i && m[0] === t)
+                             .map(([m, o]) => puce(m, o, o === i - 1 ? "neuf" : "")).join("");
+      typeActif = i === 0 ? null : msgs[i - 1][0];
+      ["c-rout","c-like","c-post","c-follow"].forEach(id => document.getElementById(id).classList.toggle("actif", !!typeActif && (id === "c-rout")));
+      requestAnimationFrame(fleches);
+      const ex = sc.querySelector(".explication");
+      if (i === 0) ex.innerHTML = "À gauche, ce que <b>stocke</b> le broker : les topics. À droite, nos <b>programmes</b>. Le brut contient tout, mélangé ; le contour rouge = le prochain message que le routeur va lire.";
+      else {
+        const [t, k] = msgs[i - 1];
+        ex.innerHTML = `<b>①</b> Le routeur lit le message <b>#${i - 1}</b> (${t} de ${k}) dans le brut, regarde son type, et <b>②</b> le réécrit dans <code>bluesky.${t}s.v1</code>, <b>avec la même clé</b> <code>did:${k}</code>.
+          Le message reste dans le brut (lire ne supprime rien) : il est juste grisé pour g_routage.` +
+          (i === msgs.length ? "<br><b>Fin :</b> le brut a toujours ses 10 messages, et chaque topic trié ne contient que son type." : "");
+      }
+    });
+  })();
+
+  // ---------- Animation 2 : bronze, argent, or ----------
+  (() => {
+    const textes = [
+      "<b>producer.py</b> reçoit un like de Jetstream et l'écrit dans Kafka. C'est un programme, pas le broker.",
+      "<b>🥉 Bronze</b> : le like est dans <code>bluesky.jetstream.v1</code>, tel qu'il est arrivé, mélangé avec le reste. On ne le modifie jamais : c'est ce qui permet de tout recalculer.",
+      "<b>Le routeur</b> (un programme à nous) lit le like (consumer), voit son type, le réécrit dans <code>bluesky.likes.v1</code> (producer), éventuellement allégé.",
+      "<b>🥈 Argent</b> : le même like, trié, dans <code>bluesky.likes.v1</code>, avec seulement d'autres likes. Un topic normal, créé comme le brut.",
+      "<b>Le consumer de stats</b> (encore un programme) lit <code>likes.v1</code> et compte minute par minute.",
+      "<b>🥇 Or</b> : la ligne <code>10:42 → 17 520 likes</code> dans une table. Le dashboard l'affiche directement, sans calcul."
+    ];
+    const sc = document.getElementById("anim-medaillon");
+    pasAPas("anim-medaillon", () => textes.length, i => {
+      sc.querySelectorAll(".n").forEach(n => n.classList.toggle("actif", +n.dataset.n === i));
+      sc.querySelector(".explication").innerHTML = textes[i];
+    }, 1800);
+  })();
+
+  // ---------- Animation 3 : l'ordre ----------
+  (() => {
+    const sc = document.getElementById("anim-ordre");
+    let mode = "ok";
+    const P1 = '<span class="msg post">① post créé · alice</span>', P2 = '<span class="msg post">② post supprimé · alice</span>';
+    // pour chaque étape : contenu de chaque zone + log du consumer + zone active + texte
+    const scenarios = {
+      ok: [
+        {brut:[P1,P2], p1:[], p3:[], p4:[], log:[], actif:"brut",
+         t:"Alice publie ① puis le supprime ②. Même clé <code>did:alice</code> → même partition du brut (jetstream.v1-3), ① devant ②."},
+        {brut:[P1,P2], p1:[], p3:[P1], p4:[], log:[], actif:"p3",
+         t:"Le routeur lit ① et le réécrit dans <code>posts.v1</code> <b>avec la clé <code>did:alice</code></b> → murmur2 % 6 = 3 → <code>posts.v1-3</code>."},
+        {brut:[P1,P2], p1:[], p3:[P1,P2], p4:[], log:[], actif:"p3",
+         t:"Il lit ② : même clé → même partition <code>posts.v1-3</code>, <b>derrière</b> ①."},
+        {brut:[P1,P2], p1:[], p3:[P1,P2], p4:[], log:['<div class="ok">① post créé ✔</div>'], actif:"conso",
+         t:"Le consumer lit <code>posts.v1-3</code> dans l'ordre des offsets : d'abord ①."},
+        {brut:[P1,P2], p1:[], p3:[P1,P2], p4:[], log:['<div class="ok">① post créé ✔</div>','<div class="ok">② post supprimé ✔</div>','<div class="ok">→ état final juste : post supprimé</div>'], actif:"conso",
+         t:"Puis ②. <b>L'ordre est conservé</b> parce que chaque maillon a gardé Alice dans une seule file."}
+      ],
+      ko: [
+        {brut:[P1,P2], p1:[], p3:[], p4:[], log:[], actif:"brut",
+         t:"Même départ : ① et ② dans jetstream.v1-3, dans l'ordre."},
+        {brut:[P1,P2], p1:[P1], p3:[], p4:[], log:[], actif:"p1",
+         t:"Le routeur réécrit ① <b>sans clé</b> (ou avec une autre clé) → la partition est choisie autrement → <code>posts.v1-1</code>."},
+        {brut:[P1,P2], p1:[P1], p3:[], p4:[P2], log:[], actif:"p4",
+         t:"② part dans <code>posts.v1-4</code>. Alice est maintenant <b>dans deux files</b> : plus aucune garantie d'ordre entre elles."},
+        {brut:[P1,P2], p1:[P1], p3:[], p4:[P2], log:['<div class="ko">② supprimer un post inconnu ?!</div>'], actif:"conso",
+         t:"Le consumer reçoit ses paquets partition par partition : ici P4 arrive en premier. Il voit la suppression d'un post qu'il ne connaît pas."},
+        {brut:[P1,P2], p1:[P1], p3:[], p4:[P2], log:['<div class="ko">② supprimer un post inconnu ?!</div>','<div class="ko">① post créé</div>','<div class="ko">→ post fantôme : affiché alors qu\'Alice l\'a supprimé ✗</div>'], actif:"conso",
+         t:"Puis ① : il crée le post. <b>État final faux</b> : le post existe pour lui. Rien n'a planté, aucune erreur — juste une donnée fausse."}
+      ]
+    };
+    const moteur = pasAPas("anim-ordre", () => scenarios[mode].length, i => {
+      const e = scenarios[mode][i];
+      for (const k of ["brut","p1","p3","p4"]) {
+        const zone = sc.querySelector(`[data-p="${k}"]`);
+        zone.querySelector(".contenu").innerHTML = e[k].join("");
+        zone.classList.toggle("actif", e.actif === k);
+      }
+      const conso = sc.querySelector('[data-p="conso"]');
+      conso.querySelector(".log").innerHTML = e.log.join("") || '<div style="color:var(--muted)">(rien encore)</div>';
+      conso.classList.toggle("actif", e.actif === "conso");
+      sc.querySelector(".explication").innerHTML = e.t;
+    });
+    sc.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
+      mode = b.dataset.mode;
+      sc.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b));
+      moteur.reset();
+    });
+  })();
+</script>
+</body>
+</html>

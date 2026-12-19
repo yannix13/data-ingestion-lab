@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crash du consumer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+<style>
+  /* la partition : une case par offset + une case « fin » ; les repères sont alignés dessous */
+  .lane { display: grid; grid-template-columns: repeat(9, 46px); gap: 6px; }
+  .lane .msg { width: 46px; }
+  .mark { font-size: .7rem; text-align: center; line-height: 1.2; min-height: 30px; }
+  .mark.pos { color: var(--producer); font-weight: 700; }
+  .mark.com { color: var(--consumer); font-weight: 700; }
+  .codebox { background: var(--code-bg); border: 2px solid #d9ccff; border-radius: 14px; padding: 10px 0; font-size: .82rem; overflow-x: auto; }
+  .codebox div { padding: 1px 14px; white-space: pre; font-family: "Cascadia Code", Consolas, monospace; }
+  .codebox div.next { background: #ffe9b8; box-shadow: inset 4px 0 0 var(--producer); }
+  .codebox div.dead { background: #ffd9e2; box-shadow: inset 4px 0 0 var(--danger); }
+  .alive { font-weight: 700; }
+  .alive.on { color: var(--ok); } .alive.off { color: var(--danger); }
+  tr.dup td { background: #fff0bf; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="index.html">← Accueil QCM & jeux</a>
+  <header class="top">
+    <h1>Crash du consumer</h1>
+    <p>Un consumer lit 8 relevés dans une partition et les écrit en base. Tu choisis l'ordre « traiter / commit »,
+       puis tu le fais planter (<code>kill -9</code>) au moment de ton choix. Au redémarrage, il reprend à l'<b>offset commité</b>,
+       pas là où il en était en mémoire.</p>
+  </header>
+
+  <div class="panel">
+    <h3>⚙️ Réglages du consumer</h3>
+    <div class="row">
+      <label class="field">Ordre des opérations
+        <select id="strat">
+          <option value="apres">Traiter, puis commit (manuel)</option>
+          <option value="avant">Commit, puis traiter (manuel)</option>
+          <option value="auto">enable.auto.commit = True</option>
+        </select>
+      </label>
+      <label class="field">Écriture en base
+        <select id="sql">
+          <option value="insert">INSERT simple</option>
+          <option value="upsert">UPSERT : ON CONFLICT (event_id) DO NOTHING</option>
+        </select>
+      </label>
+    </div>
+    <p class="muted" style="font-size:.85rem;margin:10px 0 0">Changer un réglage recommence la partie.
+      En commit automatique, le « minuteur » est ici d'une action sur trois (en vrai : toutes les 5 s).</p>
+  </div>
+
+  <div class="cols">
+    <div class="panel">
+      <h3>🧾 Partition <code>velib-0</code> <span class="muted" style="font-weight:400;font-size:.85rem">· consumer <span id="etat" class="alive on">en vie</span></span></h3>
+      <div class="scroll-x">
+        <div class="lane" id="lane"></div>
+        <div class="lane" id="marks" style="margin-top:4px"></div>
+      </div>
+      <p class="muted" style="font-size:.8rem;margin:6px 0 0">
+        <span style="color:var(--producer)">▲ position</span> = prochain message que <code>poll()</code> donnera (en mémoire, perdue au crash) ·
+        <span style="color:var(--consumer)">▲ commité</span> = point de reprise enregistré chez Kafka</p>
+      <div class="row" style="margin-top:14px">
+        <button class="btn primary" id="step">▶ Étape suivante</button>
+        <button class="btn danger" id="crash">💥 Crash (kill -9)</button>
+        <button class="btn" id="fin">⏩ Jusqu'à la fin</button>
+        <button class="btn" id="reset">↺ Recommencer</button>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>🐍 Le code qui tourne <span class="muted" style="font-weight:400;font-size:.85rem">(surligné = prochaine action)</span></h3>
+      <div class="codebox" id="code"></div>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div class="panel">
+      <h3>🗄️ Table <code>releves</code></h3>
+      <div class="scroll-x"><table class="t" id="db"></table></div>
+    </div>
+    <div class="panel">
+      <h3>📜 Journal</h3>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <div class="panel" id="verdict" style="display:none"></div>
+
+  <div class="panel">
+    <h3>🎯 Défis</h3>
+    <div id="defis"></div>
+  </div>
+
+  <div class="why">
+    <b>À retenir.</b> Un crash efface la <b>position en mémoire</b> ; seul l'<b>offset commité</b> survit.
+    Commit avant traitement : un crash entre les deux saute le message (<b>at-most-once</b>, perte).
+    Traitement avant commit : un crash entre les deux fait relire le message (<b>at-least-once</b>, doublon),
+    et l'UPSERT sur <code>event_id</code> rend ce doublon inoffensif. Le commit automatique part sur un minuteur,
+    sans savoir où en est ton traitement : selon le moment du crash, tu perds <b>ou</b> tu doubles.
+  </div>
+</div>
+
+<script src="commun.js"></script>
+<script>
+const N = 8;
+const EID = i => "evt-" + (16107 + i * 11);   // un event_id par relevé (déterministe)
+
+// Séquence d'actions de la boucle, selon la stratégie
+const SEQ = { apres: ["poll", "traiter", "commit"], avant: ["poll", "commit", "traiter"], auto: ["poll", "traiter"] };
+const AUTO_TOUS = 3;   // le minuteur d'auto-commit se déclenche toutes les 3 actions
+
+const defis = creerDefis("kj.crash", [
+  { id: "perte", texte: "Perds un message : il n'arrive jamais en base." },
+  { id: "doublon", texte: "Crée un doublon en base (même `event_id` deux fois)." },
+  { id: "propre", texte: "Plante pile entre le traitement et le commit, et termine sans perte ni doublon." },
+  { id: "auto-perte", texte: "En commit automatique, perds un message." },
+  { id: "auto-doublon", texte: "En commit automatique, crée un doublon." },
+], $("defis"));
+
+let s;   // état de la partie
+function nouvellePartie() {
+  s = { strat: $("strat").value, upsert: $("sql").value === "upsert",
+        committed: 0, position: 0, cur: null, phase: 0, alive: true, depuisCommit: 0,
+        db: [], ignores: 0, crashes: 0, fini: false, log: [] };
+  log("l-dim", `# group.id = "stockage", topic velib, partition 0 : ${N} messages (offsets 0 à ${N - 1})`);
+  rendre();
+}
+
+function log(cls, txt) { s.log.push(`<span class="${cls}">${esc(txt)}</span>`); }
+
+// Quelle est la prochaine action ? (sert au surlignage du code et à step())
+function prochaine() {
+  if (s.fini) return "fin";
+  if (!s.alive) return "restart";
+  if (s.strat === "auto" && s.depuisCommit >= AUTO_TOUS) return "autocommit";
+  const a = SEQ[s.strat][s.phase];
+  if (a === "poll" && s.position >= N) return "close";
+  return a;
+}
+
+function step() {
+  const a = prochaine();
+  if (a === "fin") return;
+  if (a === "restart") {
+    s.alive = true; s.position = s.committed; s.phase = 0; s.cur = null; s.depuisCommit = 0;
+    log("l-info", `↻ redémarrage. Kafka : offset commité du groupe = ${s.committed} → position = ${s.committed}`);
+  } else if (a === "autocommit") {
+    s.committed = s.position; s.depuisCommit = 0;
+    log("l-warn", `⏱ auto-commit (minuteur) → offset commité = ${s.committed}` + (s.cur !== null && s.phase !== 0 ? `   ⚠ le message ${s.cur} n'est pas encore traité !` : ""));
+  } else if (a === "close") {
+    if (s.strat === "auto") { s.committed = s.position; log("l-dim", `c.close() → dernier auto-commit, offset commité = ${s.committed}`); }
+    else log("l-dim", "c.poll() → None : plus rien à lire");
+    s.fini = true; terminer();
+  } else if (a === "poll") {
+    s.cur = s.position; s.position++;
+    log("", `msg = c.poll(1.0)        → offset ${s.cur} (${EID(s.cur)})`);
+    avancer();
+  } else if (a === "commit") {
+    s.committed = s.cur + 1;
+    log("l-ok", `c.commit(message=msg)   → offset commité = ${s.committed}`);
+    avancer();
+  } else if (a === "traiter") {
+    const eid = EID(s.cur);
+    const deja = s.db.some(r => r.eid === eid);
+    if (s.upsert && deja) { s.ignores++; log("l-warn", `UPSERT ${eid}            → déjà en base : ON CONFLICT, ignoré`); }
+    else {
+      s.db.push({ eid, offset: s.cur });
+      log(deja ? "l-ko" : "", `${s.upsert ? "UPSERT" : "INSERT"} ${eid}            → ligne ajoutée${deja ? "   ⚠ DOUBLON" : ""}`);
+    }
+    avancer();
+  }
+  rendre();
+}
+function avancer() { s.phase = (s.phase + 1) % SEQ[s.strat].length; if (s.strat === "auto") s.depuisCommit++; }
+
+function crash() {
+  if (!s.alive || s.fini) return;
+  // retenir où on en était, pour les défis
+  const a = prochaine();
+  s.crashEntreTraitementEtCommit = s.crashEntreTraitementEtCommit || (s.strat === "apres" && a === "commit");
+  log("l-ko", `💥 kill -9 ! Position en mémoire (${s.position}) perdue. Kafka a toujours : offset commité = ${s.committed}`);
+  s.alive = false; s.crashes++; s.cur = null;
+  rendre();
+}
+
+function terminer() {
+  const comptes = {};
+  s.db.forEach(r => comptes[r.eid] = (comptes[r.eid] || 0) + 1);
+  const perdus = [...Array(N).keys()].filter(i => !comptes[EID(i)]);
+  const doublons = s.db.length - Object.keys(comptes).length;
+  const ok = perdus.length === 0 && doublons === 0;
+  const box = $("verdict");
+  box.style.display = "";
+  box.innerHTML = `
+    <div class="verdict-box ${ok ? "ok" : "ko"}">
+      <div class="row" style="gap:28px;align-items:center">
+        <div><div class="big-num">${s.db.length}</div><span class="muted">lignes en base</span></div>
+        <div><div class="big-num" style="color:${perdus.length ? "var(--danger)" : "var(--ok)"}">${perdus.length}</div><span class="muted">message(s) perdu(s)</span></div>
+        <div><div class="big-num" style="color:${doublons ? "var(--danger)" : "var(--ok)"}">${doublons}</div><span class="muted">doublon(s) en base</span></div>
+        <div><div class="big-num">${s.ignores}</div><span class="muted">doublon(s) absorbé(s) par l'UPSERT</span></div>
+        <div><div class="big-num">${s.crashes}</div><span class="muted">crash(s)</span></div>
+      </div>
+      <p style="margin:12px 0 0">${explication(perdus, doublons)}</p>
+    </div>`;
+
+  if (perdus.length) defis.reussir("perte");
+  if (doublons) defis.reussir("doublon");
+  if (s.crashEntreTraitementEtCommit && ok && s.ignores > 0) defis.reussir("propre");
+  if (s.strat === "auto" && perdus.length) defis.reussir("auto-perte");
+  if (s.strat === "auto" && doublons) defis.reussir("auto-doublon");
+}
+
+function explication(perdus, doublons) {
+  if (s.crashes === 0) return "Aucun crash : tout se passe bien quelle que soit la stratégie. Recommence et plante le consumer en cours de route.";
+  const parts = [];
+  if (perdus.length) parts.push(`Offset(s) ${perdus.join(", ")} perdu(s) : l'offset commité avait déjà dépassé ce message quand le consumer est mort, donc au redémarrage Kafka a donné le suivant.`);
+  if (doublons) parts.push(`Doublon : le message avait été traité mais pas encore commité ; au redémarrage il a été relu, et l'INSERT simple l'a réécrit.`);
+  if (!perdus.length && !doublons && s.ignores) parts.push(`Le message relu après le crash a été reconnu par son <code>event_id</code> : at-least-once + consumer idempotent = résultat sans perte ni doublon.`);
+  if (!parts.length) parts.push("Le crash est tombé à un moment sans conséquence (rien n'était entre traitement et commit). Essaie un autre moment.");
+  return parts.join(" ");
+}
+
+// ---------- affichage ----------
+const CODE = {
+  apres: [["", 'c = Consumer({..., "enable.auto.commit": False})'], ["", "while True:"], ["poll", "    msg = c.poll(1.0)"], ["traiter", "    SQL(msg)"], ["commit", "    c.commit(message=msg)"]],
+  avant: [["", 'c = Consumer({..., "enable.auto.commit": False})'], ["", "while True:"], ["poll", "    msg = c.poll(1.0)"], ["commit", "    c.commit(message=msg)"], ["traiter", "    SQL(msg)"]],
+  auto:  [["", 'c = Consumer({..., "enable.auto.commit": True})'], ["autocommit", "# en arrière-plan : commit de la position, sur minuteur"], ["", "while True:"], ["poll", "    msg = c.poll(1.0)"], ["traiter", "    SQL(msg)"], ["close", "c.close()   # dernier commit"]],
+};
+function rendre() {
+  const a = prochaine();
+  const sql = s.upsert ? 'INSERT ... ON CONFLICT (event_id) DO NOTHING' : 'INSERT INTO releves VALUES (...)';
+  $("code").innerHTML = CODE[s.strat].map(([id, l]) =>
+    `<div class="${!s.alive && id === "poll" ? "" : id && id === a ? "next" : ""}">${esc(l.replace("SQL(msg)", sql))}</div>`).join("")
+    + (!s.alive ? `<div class="dead">💀 processus mort : la prochaine étape le redémarre</div>` : "")
+    + (s.fini ? `<div class="next"># terminé</div>` : "");
+
+  const enBase = {};
+  s.db.forEach(r => enBase[r.offset] = (enBase[r.offset] || 0) + 1);
+  $("lane").innerHTML = [...Array(N).keys()].map(i => {
+    let cls = enBase[i] > 1 ? "dup" : enBase[i] ? "done" : s.fini ? "lost" : "p0";
+    if (i === s.cur && s.alive) cls += " cur";
+    return `<div class="msg ${cls}" title="${EID(i)}">${i}</div>`;
+  }).join("") + `<div class="msg ghost">fin</div>`;
+  $("marks").innerHTML = [...Array(N + 1).keys()].map(i =>
+    `<div class="mark">${s.alive && i === s.position ? '<div class="pos">▲ position</div>' : ""}${i === s.committed ? '<div class="com">▲ commité</div>' : ""}</div>`).join("");
+
+  $("etat").textContent = s.fini ? "terminé" : s.alive ? "en vie" : "mort";
+  $("etat").className = "alive " + (s.alive ? "on" : "off");
+
+  const compte = {};
+  $("db").innerHTML = `<tr><th>#</th><th>event_id</th><th>offset lu</th><th></th></tr>` +
+    (s.db.length ? s.db.map((r, k) => { compte[r.eid] = (compte[r.eid] || 0) + 1;
+      return `<tr class="${compte[r.eid] > 1 ? "dup" : ""}"><td>${k + 1}</td><td class="mono">${r.eid}</td><td>${r.offset}</td><td>${compte[r.eid] > 1 ? "⚠ doublon" : ""}</td></tr>`; }).join("")
+      : `<tr><td colspan="4" class="muted">table vide</td></tr>`);
+
+  $("log").innerHTML = s.log.join("\n");
+  $("log").scrollTop = $("log").scrollHeight;
+  $("step").disabled = s.fini; $("crash").disabled = s.fini || !s.alive; $("fin").disabled = s.fini;
+  $("step").textContent = !s.alive ? "↻ Redémarrer le consumer" : "▶ Étape suivante";
+  if (!s.fini) $("verdict").style.display = "none";
+}
+
+$("step").onclick = step;
+$("crash").onclick = crash;
+$("fin").onclick = () => { let k = 0; while (!s.fini && k++ < 200) step(); };
+$("reset").onclick = nouvellePartie;
+$("strat").onchange = nouvellePartie;
+$("sql").onchange = nouvellePartie;
+nouvellePartie();
+</script>
+</body>
+</html>

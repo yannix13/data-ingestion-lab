@@ -1,0 +1,67 @@
+# Kafka dédié au projet Bluesky : un seul nœud, broker + controller (mode KRaft, sans ZooKeeper).
+# Copie du compose de kafka/ (lab-kafka), avec un nom, un volume et un CLUSTER_ID à lui.
+# Lancer depuis bluesky_project/ : docker compose up -d
+# Prérequis : lab-kafka arrêté (docker stop lab-kafka), sinon le port 9092 est déjà pris.
+
+name: bluesky                               # nom du projet compose (sinon : le nom du dossier, "bluesky_project")
+
+services:
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0      # même image que lab-kafka (déjà téléchargée)
+    container_name: bluesky-kafka
+    mem_limit: 1g                           # le conteneur ne peut pas dépasser 1 Go de RAM
+
+    environment:
+      # --- Identité du nœud
+      KAFKA_NODE_ID: 1                      # numéro de ce nœud dans le cluster
+      KAFKA_PROCESS_ROLES: broker,controller  # stocke les messages ET tient les métadonnées
+      CLUSTER_ID: "CqUmPgO_QoSW8q4Y1yk7fA"  # nouvel id (pas celui de lab-kafka) ; écrit dans le volume au 1er démarrage : ne plus le changer
+
+      # --- Le controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093  # les controllers : le nœud 1, à kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER   # le port étiqueté CONTROLLER sert au rôle controller
+
+      # --- Les ports
+      # 18/12 : 2e listener DOCKER pour Kafka UI. Un client reçoit l'adresse ANNONCÉE du listener sur lequel il s'est connecté :
+      #   nos scripts (WSL)       → localhost:9092 → on leur annonce localhost:9092
+      #   Kafka UI (un conteneur) → kafka:29092    → on lui annonce kafka:29092 (dans SON conteneur, « localhost » = lui-même)
+      KAFKA_LISTENERS: PLAINTEXT://:9092,DOCKER://:29092,CONTROLLER://:9093  # 9092 clients WSL, 29092 clients Docker, 9093 controller
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,DOCKER://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,DOCKER:PLAINTEXT,CONTROLLER:PLAINTEXT  # sans chiffrement ni mot de passe
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT  # obligatoire dès qu'il y a 2 listeners clients : lequel sert entre brokers
+
+      # --- Un seul nœud : une seule copie possible pour les topics internes
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+      # --- Nouveau par rapport à lab-kafka : pas de création automatique de topic.
+      # Un produce() vers un topic inexistant échoue au lieu de créer un topic à 1 partition / 7 jours.
+      # (verifier_topic dans producer.py fait déjà ce contrôle côté script ; ici c'est le broker qui refuse.)
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
+      # --- Mémoire Java sous le mem_limit (par défaut 1 Go : le conteneur serait tué)
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+
+    ports:
+      - "127.0.0.1:9092:9092"               # joignable seulement depuis cette machine
+
+    volumes:
+      - kafka-data:/var/lib/kafka/data      # meta.properties, métadonnées et messages
+
+  # --- 18/12 : interface web pour voir topics, messages, consumer groups et lag (http://127.0.0.1:8080)
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest    # déjà téléchargée (TP séance 1)
+    container_name: bluesky-kafka-ui        # ≠ "kafka-ui" du TP, qui existe encore (arrêté) : on n'y touche pas
+    mem_limit: 512m                         # c'est une appli Java (Spring) : ~270 Mo observés au TP
+    environment:
+      KAFKA_CLUSTERS_0_NAME: "bluesky"                      # nom affiché dans l'interface
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka:29092"      # le listener DOCKER ("kafka" = nom du service, résolu par le réseau compose)
+      DYNAMIC_CONFIG_ENABLED: "false"                       # pas de modification de config depuis l'interface
+    ports:
+      - "127.0.0.1:8080:8080"               # joignable seulement depuis cette machine
+    depends_on:
+      - kafka
+
+volumes:
+  kafka-data:                               # avec name: bluesky → volume Docker "bluesky_kafka-data"

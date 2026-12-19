@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>acks et répliques</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+<style>
+  .brokers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .broker { border: 2.5px solid var(--ink); border-radius: 18px; padding: 12px 14px; background: #fff; box-shadow: var(--shadow-s); }
+  .broker.leader { background: #ffeed8; box-shadow: 4px 4px 0 var(--producer); }
+  .broker.down { border-style: dashed; background: #efedf5; opacity: .7; box-shadow: none; }
+  .broker h4 { margin: 0 0 6px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .broker .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .broker .msg { min-width: 38px; }
+  .st-ok { color: var(--ok); font-weight: 600; }
+  .st-ko { color: var(--danger); font-weight: 600; }
+  .st-wait { color: var(--state); font-weight: 600; }
+  tr.silent td { background: #ffe3ea; }
+  @media (max-width: 700px) { .brokers { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="index.html">← Accueil QCM & jeux</a>
+  <header class="top">
+    <h1>acks & répliques</h1>
+    <p>Une partition, 3 répliques sur 3 brokers. Le producer écrit chez le <b>leader</b> ; les followers copient
+       quand tu cliques « Répliquer ». Entre les deux, tu peux arrêter un broker. La question : un message <b>confirmé</b>
+       au producer existe-t-il encore ?</p>
+  </header>
+
+  <div class="panel">
+    <h3>📤 Producer & topic</h3>
+    <div class="row">
+      <label class="field">acks (producer)
+        <select id="acks"><option value="0">0</option><option value="1" selected>1</option><option value="all">all</option></select>
+      </label>
+      <label class="field">min.insync.replicas (topic)
+        <select id="minisr"><option>1</option><option selected>2</option><option>3</option></select>
+      </label>
+      <label class="check" style="margin-bottom:6px"><input type="checkbox" id="unclean"> unclean.leader.election.enable</label>
+      <label class="check" style="margin-bottom:6px"><input type="checkbox" id="autorepl"> réplication immédiate</label>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn primary" id="send">📨 Envoyer un message</button>
+      <button class="btn" id="repl">🔁 Répliquer (les followers copient le leader)</button>
+      <button class="btn" id="reset">↺ Recommencer</button>
+    </div>
+    <p class="muted" style="font-size:.82rem;margin:10px 0 0">acks et min.insync se changent à tout moment (chaque message garde l'acks de son envoi).
+      Simplification : un broker arrêté sort de l'ISR tout de suite (en vrai, après <code>replica.lag.time.max.ms</code> = 30 s).</p>
+  </div>
+
+  <div class="panel">
+    <h3>🖥️ Les 3 brokers · partition <code>paiements-0</code> <span class="muted" style="font-weight:400;font-size:.85rem" id="isrTxt"></span></h3>
+    <div class="brokers" id="brokers"></div>
+  </div>
+
+  <div class="cols">
+    <div class="panel">
+      <h3>📋 Ce que croit le producer, et la réalité</h3>
+      <div class="scroll-x"><table class="t" id="msgs"></table></div>
+    </div>
+    <div class="panel">
+      <h3>📜 Journal</h3>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>🎯 Défis</h3>
+    <div id="defis"></div>
+  </div>
+
+  <div class="why">
+    <b>À retenir.</b> <code>acks</code> décide <b>quand</b> le producer reçoit « OK » : jamais (0), après l'écriture du leader (1),
+    ou quand toute l'<b>ISR</b> a le message (all). Le danger, c'est la <b>perte silencieuse</b> : « OK » reçu, message disparu
+    (acks=1 + leader mort avant réplication). Avec acks=all, un message non confirmé est renvoyé par le producer : pas de perte.
+    <code>min.insync.replicas</code> refuse les écritures acks=all quand l'ISR est trop petite (erreur visible plutôt que perte).
+    L'élection « unclean » choisit la disponibilité contre l'intégrité.
+  </div>
+</div>
+
+<script src="commun.js"></script>
+<script>
+const defis = creerDefis("kj.acks", [
+  { id: "silence1", texte: "Avec `acks=1`, fais disparaître un message **confirmé** (perte silencieuse)." },
+  { id: "sauve", texte: "Avec `acks=all`, fais tomber le leader avant la réplication… et ne perds rien (le producer renvoie)." },
+  { id: "minisr", texte: "Fais refuser une écriture par `min.insync.replicas` (NOT_ENOUGH_REPLICAS)." },
+  { id: "zero", texte: "Avec `acks=0`, perds un message sans que le producer le sache." },
+  { id: "unclean", texte: "Rends la partition disponible par une élection **unclean**, au prix de messages confirmés perdus." },
+], $("defis"));
+
+let s;
+function nouvellePartie() {
+  s = { brokers: [1, 2, 3].map(id => ({ id, up: true, log: [] })), leader: 1, isr: new Set([1, 2, 3]),
+        dernierIsr: null, msgs: [], n: 0, log: [] };
+  log("l-dim", "# Topic paiements, 1 partition, réplication 3. Leader : broker 1. ISR = {1, 2, 3}");
+  rendre();
+}
+const B = id => s.brokers.find(b => b.id === id);
+function log(cls, t) { s.log.push(`<span class="${cls}">${esc(t)}</span>`); }
+const isrTxt = () => "{" + [...s.isr].sort().join(", ") + "}";
+
+function envoyer() {
+  const acks = $("acks").value, minIsr = Number($("minisr").value);
+  const m = { id: "m" + (++s.n), acks, statut: "", renvoye: false, ecrit: false };
+  s.msgs.push(m);
+  if (s.leader === null) {
+    if (acks === "0") { m.statut = "envoyé (aucune réponse attendue)"; m.perduSansReponse = true;
+      log("l-ko", `${m.id} acks=0 → aucun leader ! Le message part dans le vide, le producer ne le saura jamais.`); }
+    else { m.statut = "erreur : LEADER_NOT_AVAILABLE"; m.refuse = true;
+      log("l-warn", `${m.id} acks=${acks} → pas de leader : erreur, le producer réessaiera plus tard (il le sait).`); }
+    return apres();
+  }
+  if (acks === "all" && s.isr.size < minIsr) {
+    m.statut = "erreur : NOT_ENOUGH_REPLICAS"; m.refuse = true;
+    log("l-warn", `${m.id} acks=all → ISR ${isrTxt()} a ${s.isr.size} membre(s) < min.insync.replicas=${minIsr} : écriture REFUSÉE`);
+    defis.reussir("minisr");
+    return apres();
+  }
+  B(s.leader).log.push(m.id); m.ecrit = true;
+  if (acks === "0") { m.statut = "envoyé (aucune réponse attendue)"; log("", `${m.id} acks=0 → écrit chez le leader ${s.leader}. Le producer n'attend rien.`); }
+  else if (acks === "1") { m.statut = "confirmé ✔"; m.confirme = true; log("l-ok", `${m.id} acks=1 → écrit chez le leader ${s.leader}, qui répond OK tout de suite.`); }
+  else { m.statut = "en attente des répliques…"; log("l-warn", `${m.id} acks=all → écrit chez le leader ${s.leader}. OK seulement quand toute l'ISR ${isrTxt()} l'aura.`); }
+  apres();
+}
+
+function apres() { if ($("autorepl").checked) repliquer(true); else { verifierAll(); rendre(); } }
+
+function repliquer(silencieux) {
+  if (s.leader === null) { if (!silencieux) log("l-warn", "Pas de leader : rien à copier."); return rendre(); }
+  const L = B(s.leader);
+  s.brokers.filter(b => b.up && b.id !== s.leader).forEach(b => {
+    const avant = b.log.join(","), tronque = b.log.some(x => !L.log.includes(x));
+    b.log = L.log.slice();
+    if (tronque) log("l-warn", `Broker ${b.id} efface ses messages absents du leader (troncature) puis copie le leader ${s.leader}.`);
+    else if (avant !== b.log.join(",")) log("", `Broker ${b.id} copie le leader ${s.leader} → [${b.log.join(", ")}]`);
+    if (!s.isr.has(b.id)) { s.isr.add(b.id); log("l-info", `Broker ${b.id} a rattrapé le leader → il revient dans l'ISR ${isrTxt()}`); }
+  });
+  verifierAll(); rendre();
+}
+
+// acks=all : confirmé quand tous les membres de l'ISR ont le message
+function verifierAll() {
+  s.msgs.filter(m => m.acks === "all" && m.ecrit && !m.confirme && !m.refuse).forEach(m => {
+    if (s.leader !== null && [...s.isr].every(id => B(id).log.includes(m.id))) {
+      m.confirme = true; m.statut = m.renvoye ? "confirmé ✔ (après renvoi)" : "confirmé ✔";
+      log("l-ok", `${m.id} : toute l'ISR ${isrTxt()} l'a → le leader répond OK au producer.`);
+      if (m.renvoye) defis.reussir("sauve");
+    }
+  });
+}
+
+function basculer(id) {
+  const b = B(id);
+  if (b.up) {
+    b.up = false; s.isr.delete(id);
+    log("l-ko", `💥 Broker ${id} arrêté. ISR = ${isrTxt()}`);
+    if (id === s.leader) elire(false);
+    else verifierAll();
+  } else {
+    b.up = true;
+    log("l-info", `↻ Broker ${id} redémarre (hors ISR tant qu'il n'a pas rattrapé le leader).`);
+    if (s.leader === null) {
+      if (s.dernierIsr && s.dernierIsr.has(id)) { s.leader = id; s.isr = new Set([id]); log("l-ok", `Il faisait partie de la dernière ISR → le controller l'élit leader. La partition revient.`); }
+      else elire(true);
+    }
+  }
+  rendre();
+}
+
+function elire(auRedemarrage) {
+  const candidats = [...s.isr].filter(id => B(id).up);
+  if (candidats.length) {
+    s.leader = candidats[0];
+    log("l-info", `Le controller élit le broker ${s.leader} (membre de l'ISR) comme nouveau leader.`);
+  } else if ($("unclean").checked && s.brokers.some(b => b.up)) {
+    const nouveau = s.brokers.find(b => b.up);
+    s.leader = nouveau.id; s.isr = new Set([nouveau.id]);
+    log("l-ko", `⚠ Élection UNCLEAN : le broker ${nouveau.id}, pas à jour, devient leader. Ce qu'il n'a pas est perdu.`);
+    s.uncleanFait = true;
+  } else {
+    // la « dernière ISR » connue = le leader qui vient de tomber (les autres membres étaient déjà sortis)
+    if (!auRedemarrage) s.dernierIsr = new Set([s.leaderPrecedent]);
+    log("l-ko", auRedemarrage
+      ? `Ce broker n'était pas dans la dernière ISR : sans élection unclean, la partition reste HORS LIGNE.`
+      : `Aucun membre de l'ISR en vie : partition HORS LIGNE (pas d'élection unclean). Il faut redémarrer un broker de la dernière ISR (le ${s.leaderPrecedent}).`);
+    s.leader = null;
+    return;
+  }
+  // messages acks=all en attente que le nouveau leader n'a pas : le producer n'a pas eu de réponse → il renvoie
+  const L = B(s.leader), minIsr = Number($("minisr").value);
+  s.msgs.filter(m => m.acks === "all" && m.ecrit && !m.confirme && !m.refuse && !L.log.includes(m.id)).forEach(m => {
+    m.renvoye = true;
+    if (s.isr.size < minIsr) { m.refuse = true; m.statut = "erreur : NOT_ENOUGH_REPLICAS (après renvoi)"; log("l-warn", `${m.id} : pas de réponse → le producer renvoie… refusé (ISR trop petite). Il le sait.`); }
+    else { L.log.push(m.id); m.statut = "renvoyé, en attente…"; log("l-warn", `${m.id} : pas de réponse (timeout) → le producer renvoie au nouveau leader ${s.leader}.`); }
+  });
+  verifierAll();
+  verifierDefis();
+}
+
+function realite(m) {
+  if (m.refuse) return ["non écrit (le producer le sait)", "st-wait"];
+  if (m.perduSansReponse) return ["PERDU", "st-ko"];
+  if (s.leader === null) return ["inaccessible (partition hors ligne)", "st-wait"];
+  return B(s.leader).log.includes(m.id) ? ["présent chez le leader", "st-ok"] : ["PERDU", "st-ko"];
+}
+function verifierDefis() {
+  s.msgs.forEach(m => {
+    const [r] = realite(m);
+    if (r !== "PERDU") return;
+    if (m.acks === "1" && m.confirme) defis.reussir("silence1");
+    if (m.acks === "0") defis.reussir("zero");
+    if (s.uncleanFait && m.confirme) defis.reussir("unclean");
+  });
+}
+
+function rendre() {
+  $("isrTxt").textContent = s.leader === null ? "· HORS LIGNE (aucun leader)" : `· leader : broker ${s.leader} · ISR = ${isrTxt()}`;
+  $("brokers").innerHTML = s.brokers.map(b => {
+    const role = !b.up ? "arrêté" : b.id === s.leader ? "Leader" : "Follower";
+    const msgs = b.log.map(id => {
+      const m = s.msgs.find(x => x.id === id);
+      return `<span class="msg ${m && m.confirme ? "done" : "p0"}" title="${m && m.confirme ? "confirmé au producer" : "pas (encore) confirmé"}">${id}</span>`;
+    }).join("");
+    return `<div class="broker ${b.id === s.leader && b.up ? "leader" : ""} ${b.up ? "" : "down"}">
+      <h4>Broker ${b.id} <button class="btn small ${b.up ? "danger" : ""}" data-b="${b.id}">${b.up ? "💥 Arrêter" : "↻ Redémarrer"}</button></h4>
+      <div class="tags"><span class="badge ${b.id === s.leader && b.up ? "mid" : ""}">${role}</span>
+        ${s.isr.has(b.id) ? '<span class="badge good">dans l\'ISR</span>' : '<span class="badge bad">hors ISR</span>'}</div>
+      <div class="msgs">${msgs || '<span class="muted" style="font-size:.85rem">journal vide</span>'}</div></div>`;
+  }).join("");
+  $("brokers").querySelectorAll("[data-b]").forEach(btn => btn.onclick = () => {
+    const id = Number(btn.dataset.b);
+    if (id === s.leader && B(id).up) s.leaderPrecedent = id;
+    basculer(id);
+  });
+
+  $("msgs").innerHTML = `<tr><th>msg</th><th>acks</th><th>réponse reçue par le producer</th><th>réalité</th></tr>` +
+    (s.msgs.length ? s.msgs.map(m => {
+      const [r, cls] = realite(m);
+      const silent = r === "PERDU" && (m.confirme || m.acks === "0");
+      const stCls = m.confirme ? "st-ok" : m.refuse ? "st-ko" : m.acks === "0" ? "" : "st-wait";
+      return `<tr class="${silent ? "silent" : ""}"><td><b>${m.id}</b></td><td>${m.acks}</td><td class="${stCls}">${esc(m.statut)}</td>
+        <td class="${cls}">${r}${silent ? " · perte silencieuse" : ""}</td></tr>`;
+    }).join("") : `<tr><td colspan="4" class="muted">aucun message envoyé</td></tr>`);
+
+  $("log").innerHTML = s.log.join("\n");
+  $("log").scrollTop = $("log").scrollHeight;
+  verifierDefis();
+}
+
+$("send").onclick = envoyer;
+$("repl").onclick = () => repliquer(false);
+$("reset").onclick = nouvellePartie;
+nouvellePartie();
+</script>
+</body>
+</html>

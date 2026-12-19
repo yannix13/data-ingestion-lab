@@ -336,6 +336,26 @@ free -h         # ligne Swap: 2.0Gi
 
 ---
 
+## 5 décembre 2026
+
+### Compose lancé pendant un conflit de port → conteneur sans réseau
+
+Contexte : `bluesky-kafka` (nouveau compose, `127.0.0.1:9092`) lancé alors que `lab-kafka` tenait encore le port 9092.
+
+| Étape | Ce qui se passe |
+|---|---|
+| `docker compose up -d` | volume + réseau créés, conteneur créé ; le démarrage échoue (`port is already allocated`) ; Docker **débranche le réseau** pour annuler ; le conteneur reste `Created` |
+| `docker stop lab-kafka` puis `up -d` | compose voit un conteneur existant et le **démarre tel quel**, sans le rebrancher |
+| Symptômes | `docker ps` : colonne PORTS vide ; `docker inspect … .NetworkSettings.Networks` = `{}` ; logs `java.net.UnknownHostException: kafka` en boucle (le nom de service n'est résolu que par le DNS du réseau compose) |
+| Solution | `docker compose up -d --force-recreate` : conteneur neuf, bien branché ; le volume n'est pas touché |
+
+Autres points :
+- `Exited (143)` = 128 + 15 (SIGTERM) : arrêt propre par `docker stop`. `137` = 128 + 9 (SIGKILL) : tué au bout du délai.
+- Un `docker ps` coupé au copier-coller peut faire croire qu'un conteneur est arrêté : vérifier avec `docker ps -a --filter name=…`.
+- Ordre à respecter : libérer le port **avant** le premier `up`.
+
+---
+
 ## Roadmap
 
 - [x] Étape 1 : Remettre nginx-gateway debout + corriger certbot (webroot)
@@ -363,3 +383,12 @@ Prérequis faits (swap + MySQL coupé), repo cloné. Prochaine étape : Étape 1
 - Ajouter un `healthcheck` dans `/home/ubuntu/nginx-gateway/docker-compose.yml`
 - Docker vérifie toutes les X secondes que nginx répond bien
 - Si unhealthy → Docker tente de redémarrer automatiquement
+
+## 18/12/2026 — Kafka UI dans le compose Bluesky : le piège des listeners (encore)
+
+- Un client Kafka fait 2 connexions : il demande d'abord les métadonnées, puis il se reconnecte à l'adresse **annoncée** (`advertised.listeners`).
+- `bluesky-kafka` n'annonçait que `localhost:9092` → depuis le conteneur Kafka UI, `localhost` = Kafka UI lui-même → échec.
+- Solution : un listener par « côté » : `PLAINTEXT://localhost:9092` (WSL) + `DOCKER://kafka:29092` (conteneurs du réseau compose), et `KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT` (obligatoire dès 2 listeners clients).
+- Changer l'environnement d'un service = `docker compose up -d` **recrée** le conteneur ; les données survivent car elles sont dans le volume nommé (`bluesky_kafka-data`).
+- Vu par le broker, un client WSL arrive de `172.21.0.1` = la passerelle du réseau Docker (le port publié est relayé par Docker).
+- Nouveau conteneur nommé `bluesky-kafka-ui` pour ne pas toucher au `kafka-ui` du TP (arrêté). `127.0.0.1:8080`, `mem_limit: 512m`.

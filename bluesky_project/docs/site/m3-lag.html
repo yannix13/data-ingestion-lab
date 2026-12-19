@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M3 — Le lag et plusieurs consumers · Bluesky × Kafka</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="vendor/atom-one-dark.min.css">
+<script src="vendor/highlight.min.js"></script>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+
+<!-- ===================== NAVBAR ===================== -->
+<nav class="nav">
+  <a class="brand" href="api-exploration.html"><span>Bluesky × Kafka</span></a>
+  <div class="dropdown" id="dd">
+    <button class="dd-btn" onclick="document.getElementById('dd').classList.toggle('open')">Pages ▾</button>
+    <div class="dd-menu">
+      <a href="architecture.html" style="--c:var(--green)"><i></i>Architecture animée</a>
+      <a href="cheminement.html" style="--c:var(--teal)"><i></i>Cheminement</a>
+      <a href="api-exploration.html" style="--c:var(--sky)"><i></i>M0 — API exploration</a>
+      <a href="m1-producer.html" style="--c:var(--violet)"><i></i>M1 — Faire entrer Bluesky dans Kafka</a>
+      <a href="dashboard-api.html" style="--c:var(--pink)"><i></i>A2 — Backend du dashboard (api.py)</a>
+      <a href="m2-stockage.html" style="--c:#6366f1"><i></i>M2 — Stocker sans perte ni doublon</a>
+      <a href="m3-lag.html" class="actif" style="--c:var(--red)"><i></i>M3 — Le lag et plusieurs consumers</a>
+      <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
+      <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+    </div>
+  </div>
+</nav>
+
+<main class="page">
+
+  <!-- ===================== EN-TÊTE ===================== -->
+  <div class="hero">
+    <span class="surtitre" style="--c:var(--p-rose)">📈 M3 · 18 → 19/12</span>
+    <h1>Le lag : combien de retard a le consumer ?</h1>
+    <p>Le lag est <b>la</b> mesure de santé d'un consumer en production. On l'a fait monter, redescendre,
+      puis on a mis 3 consumers sur le même groupe pour voir si le rattrapage allait 3 fois plus vite.</p>
+  </div>
+
+  <!-- ===================== 1. KAFKA UI ===================== -->
+  <section class="section jaune">
+    <h2>🖥️ Kafka UI : voir au lieu de taper des commandes</h2>
+    <div class="grille g2">
+      <div class="clay">
+        <span class="etiquette-clay">http://127.0.0.1:8080</span>
+        <h3>Une interface toute faite</h3>
+        <p>Un conteneur (<code>bluesky-kafka-ui</code>) qui se connecte au broker et affiche topics, messages, <b>consumer groups et lag</b>.
+          C'est le <code>--describe</code> en tableau qui se rafraîchit.</p>
+        <p>Ajouté au <code>docker-compose.yml</code> avec les règles habituelles : <code>127.0.0.1:8080</code>, <code>mem_limit: 512m</code>.</p>
+      </div>
+      <div class="clay rose">
+        <span class="etiquette-clay">Ce qui a cassé</span>
+        <h3>Le piège des deux listeners</h3>
+        <p>Le broker n'annonçait que <code>localhost:9092</code>. Dans le conteneur de Kafka UI, <code>localhost</code> = Kafka UI lui-même → échec.</p>
+        <div class="nuance"><b>Solution :</b> un 2ᵉ listener. Le broker annonce à chaque client l'adresse de la porte par laquelle il est entré.</div>
+      </div>
+    </div>
+    <table style="margin-top:20px">
+      <tr><th>Client</th><th>Entre par</th><th>Le broker lui répond « parle-moi à… »</th></tr>
+      <tr><td>nos scripts Python (WSL)</td><td><code>localhost:9092</code> (PLAINTEXT)</td><td><code>localhost:9092</code> — rien ne change</td></tr>
+      <tr><td>Kafka UI (un conteneur)</td><td><code>kafka:29092</code> (DOCKER)</td><td><code>kafka:29092</code> — le nom du service, résolu par Docker</td></tr>
+    </table>
+  </section>
+
+  <!-- ===================== 2. LES COLONNES ===================== -->
+  <h2>Lire les écrans</h2>
+  <div class="grille g2" style="margin-top:14px">
+    <div class="clay vert">
+      <span class="etiquette-clay">onglet Topic</span>
+      <h3>First Offset · Next Offset</h3>
+      <table class="mini" style="box-shadow:none">
+        <tr><th>Kafka UI</th><th>Nom</th></tr>
+        <tr><td>First Offset</td><td><b>low watermark</b> : le plus ancien message encore là</td></tr>
+        <tr><td>Next Offset</td><td><b>log-end</b> (= high watermark avec 1 broker) : l'offset du prochain message</td></tr>
+        <tr><td>Message Count</td><td>Next − First</td></tr>
+      </table>
+      <div class="nuance"><b>Vu le 18/12 :</b> P0 commence à <b>16 173</b>. La rétention 24 h a supprimé les plus vieux… qui sont toujours dans SQLite (62 003 lignes). La base garde ce que Kafka jette.</div>
+    </div>
+    <div class="clay bleu">
+      <span class="etiquette-clay">onglet Consumers → g_stockage</span>
+      <h3>Current · End · Lag</h3>
+      <table class="mini" style="box-shadow:none">
+        <tr><th>Colonne</th><th>Ce que c'est</th></tr>
+        <tr><td>Current Offset</td><td>dernier commit du groupe (= prochain à lire)</td></tr>
+        <tr><td>End offset</td><td>la fin de la partition</td></tr>
+        <tr><td>Consumer Lag</td><td><b>End − Current</b> = ce qui reste à lire</td></tr>
+        <tr><td>Consumer ID</td><td><code>rdkafka</code> + un id donné par le broker, <b>nouveau à chaque lancement</b></td></tr>
+        <tr><td>Host</td><td>l'IP d'où le broker voit la connexion : <code>172.21.0.1</code>, la passerelle du réseau Docker</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ===================== 3. LE LAG MONTE ===================== -->
+  <section class="section jaune">
+    <h2>🧪 Étape 1 — consumer arrêté, producer en marche</h2>
+    <div class="frise" style="margin-bottom:22px">
+      <div class="pas" style="--fond:var(--p-vert)"><span class="n">avant</span><b>lag 0</b>Current = End partout</div><div class="fl">→</div>
+      <div class="pas" style="--fond:#fff"><span class="n">30 s de producer</span><b>13 898 livrés</b>personne ne lit</div><div class="fl">→</div>
+      <div class="pas" style="--fond:var(--p-rose)"><span class="n">après</span><b>lag 13 898</b>= exactement les livrés</div>
+    </div>
+    <div class="kui">
+      <div class="kui-stats">
+        <div><small>State</small><span class="etat-g empty">EMPTY</span></div>
+        <div><small>Members</small><b>0</b></div>
+        <div><small>Partitions</small><b>6</b></div>
+        <div style="background:var(--p-rose)"><small>Total lag</small><b>13 898</b></div>
+      </div>
+      <table>
+        <tr><th>Partition</th><th>Current Offset</th><th>End offset</th><th>Consumer Lag</th></tr>
+        <tr><td>0</td><td>20 808</td><td>23 229</td><td class="lag-haut">2 421</td></tr>
+        <tr><td>1</td><td>18 171</td><td>20 494</td><td class="lag-haut">2 323</td></tr>
+        <tr><td>2</td><td>19 268</td><td>21 593</td><td class="lag-haut">2 325</td></tr>
+        <tr><td>3</td><td>19 559</td><td>21 847</td><td class="lag-haut">2 288</td></tr>
+        <tr><td>4</td><td>19 446</td><td>21 648</td><td class="lag-haut">2 202</td></tr>
+        <tr><td>5</td><td>19 181</td><td>21 520</td><td class="lag-haut">2 339</td></tr>
+      </table>
+    </div>
+    <p class="note" style="margin-top:14px"><b>Current Offset ne bouge pas</b> (personne ne commite), <b>End offset monte</b> (le producer écrit). Le lag ne dit pas « problème », il dit « combien de retard ».</p>
+  </section>
+
+  <!-- ===================== 4. RATTRAPAGE ===================== -->
+  <h2>🧪 Étape 2 — un consumer rattrape</h2>
+  <div class="grille g3" style="margin-top:14px">
+    <div class="clay"><span class="etiquette-clay">State</span><h3>EMPTY → STABLE</h3>Members 1 : le groupe a un membre actif et la répartition est faite.</div>
+    <div class="clay"><span class="etiquette-clay">Vitesse</span><h3>~110 msg/s</h3>≈ 2 min pour 13 898 messages. Le frein : un commit synchrone par message.</div>
+    <div class="clay"><span class="etiquette-clay">Ordre</span><h3>P0 d'abord</h3>Lag P0 = 50 pendant que les 5 autres n'ont pas bougé : le consumer reçoit des <b>paquets</b>, partition par partition.</div>
+  </div>
+  <div class="alerte" style="--c:var(--red);margin-top:20px"><b>Et si le producer tournait pendant le rattrapage ?</b> ~450 msg/s arrivent, ~110 sont lus : le lag <b>grossit</b> encore de ~340/s.
+    Un lag qui grandit sans fin = un jour les messages non lus dépassent les 24 h de rétention et sont <b>supprimés avant d'avoir été lus</b>.</div>
+
+  <!-- ===================== 5. TROIS CONSUMERS ===================== -->
+  <section class="section bleue">
+    <h2>🧪 Étape 3 — trois consumers dans le même groupe</h2>
+    <div class="grille g3">
+      <div class="clay"><h3>1 script</h3><code>consumer.py</code>, le code, un fichier.</div>
+      <div class="clay"><h3>3 processus</h3>lancé dans 3 terminaux, chacun sa mémoire et sa connexion.</div>
+      <div class="clay"><h3>3 membres</h3>même <code>group.id</code> → Kafka leur <b>partage</b> les 6 partitions. Le code, il ne le voit pas.</div>
+    </div>
+    <div class="kui" style="margin-top:22px">
+      <div class="kui-stats">
+        <div><small>State</small><span class="etat-g stable">STABLE</span></div>
+        <div><small>Members</small><b>3</b></div>
+        <div><small>Partitions</small><b>6</b></div>
+        <div style="background:var(--p-vert)"><small>Total lag</small><b>0</b></div>
+      </div>
+      <table>
+        <tr><th>Partition</th><th>Consumer ID</th><th>Host</th><th>Lag</th><th>Current = End</th></tr>
+        <tr><td>0</td><td><span class="cid a">rdkafka-45dea175…</span></td><td>/172.21.0.1</td><td class="lag-zero">0</td><td>25 330</td></tr>
+        <tr><td>1</td><td><span class="cid a">rdkafka-45dea175…</span></td><td>/172.21.0.1</td><td class="lag-zero">0</td><td>22 450</td></tr>
+        <tr><td>2</td><td><span class="cid b">rdkafka-af47f898…</span></td><td>/172.21.0.1</td><td class="lag-zero">0</td><td>23 560</td></tr>
+        <tr><td>3</td><td><span class="cid b">rdkafka-af47f898…</span></td><td>/172.21.0.1</td><td class="lag-zero">0</td><td>23 871</td></tr>
+        <tr><td>4</td><td><span class="cid c">rdkafka-de0d64c1…</span></td><td>/172.21.0.1</td><td class="lag-zero">0</td><td>23 775</td></tr>
+        <tr><td>5</td><td><span class="cid c">rdkafka-de0d64c1…</span></td><td>/172.21.0.1</td><td class="lag-zero">0</td><td>23 430</td></tr>
+      </table>
+    </div>
+    <p class="note" style="margin-top:12px">À l'arrivée du 2ᵉ puis du 3ᵉ consumer, Kafka a refait la répartition (<b>rebalance</b>). Base : 87 986 lignes, 0 doublon, 0 erreur SQLite.</p>
+
+    <h3 style="font-family:var(--titre);margin-top:28px">Plus vite… mais pas 3 fois plus</h3>
+    <div class="compare" style="margin-top:12px">
+      <div></div><div class="lbl">Débit</div><div class="lbl">Ce qui freine</div>
+      <div class="lbl">1 consumer</div>
+      <div class="cell">~110 msg/s<div class="jauge" style="--c:#4ea8ff"><i style="width:33%"></i></div></div>
+      <div class="cell">le commit synchrone, un message après l'autre</div>
+      <div class="lbl">3 consumers (espéré)</div>
+      <div class="cell">~330 msg/s<div class="jauge" style="--c:#cfd6e4"><i style="width:100%"></i></div></div>
+      <div class="cell">—</div>
+      <div class="lbl">3 consumers (mesuré)</div>
+      <div class="cell rose">~195 msg/s (×1,8)<div class="jauge" style="--c:var(--corail)"><i style="width:59%"></i></div></div>
+      <div class="cell rose"><b>SQLite</b> : un seul écrivain à la fois, les 3 font la queue</div>
+    </div>
+    <div class="alerte" style="--c:var(--orange);margin-top:20px"><b>Le goulot se déplace vers la destination.</b> Ajouter des consumers n'accélère que si ce qui est derrière suit.
+      Solutions : une base à plusieurs écrivains (PostgreSQL), ou écrire <b>par lots</b> (<code>consume(500)</code> → 1 INSERT de 500 lignes → 1 commit) — en M5.</div>
+  </section>
+
+  <!-- ===================== 6. RÈGLES ===================== -->
+  <h2>Les règles à retenir</h2>
+  <div class="grille g2" style="margin-top:14px">
+    <div class="clay violet">
+      <h3><span class="coche">✓</span> Parallèle entre partitions</h3>
+      Chaque consumer traite ses partitions en même temps que les autres.
+      <div class="nuance"><b>Nuance :</b> dans une partition, toujours <b>un seul</b> consumer, dans l'ordre des offsets → l'ordre par compte (clé <code>did</code>) est gardé.</div>
+    </div>
+    <div class="clay violet">
+      <h3><span class="coche">✓</span> Partitions = maximum de consumers utiles</h3>
+      Avec 6 partitions, au-delà de 6 consumers les suivants n'ont rien à lire.
+      <div class="nuance"><b>Nuance :</b> Kafka accepte le 7ᵉ, il reste <b>inactif</b> — un remplaçant qui prend une partition si un autre meurt. D'où : choisir le nombre de partitions <b>à la création</b>.</div>
+    </div>
+  </div>
+  <p class="note" style="margin-top:22px">🔜 Reporté à l'app React (A3) : tuer un des 3 consumers avec <code>kill -9</code> et voir le rebalance arriver après <code>session.timeout.ms</code> (~45 s), sur une vraie courbe.</p>
+  <p class="note"><a class="lien-btn" style="--c:#6366f1" href="m2-stockage.html">← M2 — stocker sans perte ni doublon</a></p>
+</main>
+
+<script>
+  document.addEventListener("click", e => {
+    const dd = document.getElementById("dd");
+    if (!dd.contains(e.target)) dd.classList.remove("open");
+  });
+</script>
+</body>
+</html>

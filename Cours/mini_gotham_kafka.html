@@ -1,0 +1,1273 @@
+<title>Mini-Gotham Kafka</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout : page verticale. Le schéma est un plan large (1260px) qui défile horizontalement sur petit écran.
+   Couleurs : fond clair, une couleur par source de données, qui suit ses messages dans tout le pipeline. */
+:root{
+  --bg:#f6f7fb; --surface:#ffffff; --surface-2:#eef0f7; --fg:#171a2c; --muted:#596080; --line:#d9dcea; --edge:#b9bed3;
+  --accent:#3651d4; --accent-soft:#e6eaff;
+  --c-gdelt:#2f6fde; --c-acled:#dc5a12; --c-usgs:#9a7000; --c-opensky:#0a8f7d; --c-bluesky:#7446dc; --c-unified:#cf2f69; --c-dlq:#bf2a2a;
+  --ok:#2b8a3e; --warn:#c96a00; --bad:#c92a2a;
+  --f-display:"Space Grotesk","Segoe UI",system-ui,sans-serif;
+  --f-body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f111b; --surface:#171a28; --surface-2:#1f2336; --fg:#e7e9f4; --muted:#9a9fbd; --line:#2b3050; --edge:#454b6e;
+    --accent:#8197ff; --accent-soft:#232a4d;
+    --c-gdelt:#6e9fff; --c-acled:#ff8a45; --c-usgs:#e0b43a; --c-opensky:#3cc9b3; --c-bluesky:#a98bff; --c-unified:#ff6b9a; --c-dlq:#ff6b6b;
+    --ok:#51cf66; --warn:#ffa94d; --bad:#ff6b6b; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f111b; --surface:#171a28; --surface-2:#1f2336; --fg:#e7e9f4; --muted:#9a9fbd; --line:#2b3050; --edge:#454b6e;
+  --accent:#8197ff; --accent-soft:#232a4d;
+  --c-gdelt:#6e9fff; --c-acled:#ff8a45; --c-usgs:#e0b43a; --c-opensky:#3cc9b3; --c-bluesky:#a98bff; --c-unified:#ff6b9a; --c-dlq:#ff6b6b;
+  --ok:#51cf66; --warn:#ffa94d; --bad:#ff6b6b; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.55}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3,h4{font-family:var(--f-display);text-wrap:balance;margin:0;line-height:1.2}
+h1{font-size:clamp(28px,4vw,40px);font-weight:700;letter-spacing:-.01em}
+h2{font-size:clamp(21px,2.6vw,27px);font-weight:600}
+p{margin:0}
+code,.mono{font-family:var(--f-mono);font-size:.86em}
+code{background:var(--surface-2);padding:1px 5px;border-radius:4px}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+header.top{padding-block:36px 8px;display:grid;gap:12px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.lead{font-size:17px;max-width:68ch;color:var(--fg)}
+.muted{color:var(--muted)}
+.block{padding-block:28px;display:grid;gap:16px}
+
+/* Batch vs streaming */
+.bs-demo{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#bs-canvas{display:block;width:100%;height:330px}
+.bs-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.table-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{text-align:left;padding:9px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+thead th{font-family:var(--f-display);font-weight:600;background:var(--surface-2)}
+th.b{color:var(--c-gdelt)} th.s{color:var(--c-bluesky)}
+td:first-child{font-weight:600;white-space:nowrap}
+.note{background:var(--accent-soft);border-radius:10px;padding:12px 16px;max-width:80ch}
+
+/* Toolbar */
+.toolbar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;padding:6px 12px;cursor:pointer;font-size:13px;font-weight:500}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--surface)}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:13px;font-weight:500}
+.btn:hover{border-color:var(--accent)}
+.btn.on{background:var(--bad);border-color:var(--bad);color:var(--surface)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.labs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.labs .lbl{font-size:12px;font-family:var(--f-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-right:4px}
+.stats{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* Diagram */
+.diagram-scroll{overflow-x:auto;padding-block:6px 14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+#diagram{position:relative;width:100%;min-width:1364px;max-width:1800px;margin:0 auto;display:grid;grid-template-columns:140px 28px 150px 40px 360px minmax(130px,1fr) 300px 56px 160px;align-items:stretch}
+#col-src,.heads>:nth-child(1){grid-column:1} #col-prod,.heads>:nth-child(2){grid-column:3} #col-kafka,.heads>:nth-child(3){grid-column:5} #col-grp,.heads>:nth-child(4){grid-column:7} #col-dst,.heads>:nth-child(5){grid-column:9}
+#diagram>.col{grid-row:2}
+#diagram svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+#svg-edges{z-index:1} #svg-dots{z-index:3}
+.col{display:flex;flex-direction:column;gap:12px;justify-content:center;position:relative;z-index:2;min-width:0}
+.colhead{font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:center;padding-bottom:4px}
+.heads{grid-column:1/-1;grid-row:1;display:grid;grid-template-columns:140px 28px 150px 40px 360px minmax(130px,1fr) 300px 56px 160px;margin-bottom:6px}
+.node{display:flex;flex-direction:column;gap:3px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;cursor:pointer;text-align:left;width:100%;transition:opacity .2s,border-color .2s,box-shadow .2s}
+.node:hover{border-color:var(--tc,var(--accent))}
+.node.sel{box-shadow:0 0 0 2px var(--tc,var(--accent))}
+.dim{opacity:.2}
+.nhead{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13.5px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--tc,var(--accent));flex:none}
+.nsub{font-size:11.5px;color:var(--muted);line-height:1.35}
+.nlive{font-size:11.5px;font-family:var(--f-mono);color:var(--fg);font-variant-numeric:tabular-nums}
+.pill{align-self:flex-start;font-family:var(--f-mono);font-size:10px;font-weight:600;letter-spacing:.05em;padding:1px 6px;border-radius:999px;border:1px solid currentColor}
+.mode-batch{color:var(--c-gdelt)} .mode-polling{color:var(--c-opensky)} .mode-push{color:var(--c-bluesky)}
+.bad{color:var(--bad)} .warn{color:var(--warn)} .ok{color:var(--ok)}
+
+.cluster{border:1.5px dashed var(--edge);border-radius:14px;padding:10px;background:color-mix(in srgb,var(--surface-2) 55%,transparent);display:flex;flex-direction:column;gap:9px}
+.chead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.clabel{border:0;background:none;padding:0;font-family:var(--f-display);font-weight:700;font-size:15px;cursor:pointer;text-decoration:underline dotted var(--muted);text-underline-offset:3px}
+.cinfo{font-size:11.5px;color:var(--muted);font-family:var(--f-mono)}
+.topic{gap:6px;padding:7px 9px}
+.thead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tname{display:flex;align-items:center;gap:6px;font-family:var(--f-mono);font-weight:600;font-size:12.5px}
+.tmeta{font-size:11px;color:var(--muted)}
+.pchips{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.pchip{display:grid;grid-template-columns:auto 1fr;column-gap:6px;align-items:baseline;border:1.5px solid var(--tc);border-radius:6px;background:color-mix(in srgb,var(--tc) 10%,var(--surface));padding:2px 6px;cursor:pointer;font-size:11px;font-variant-numeric:tabular-nums;transition:background .15s}
+.pchip b{font-family:var(--f-mono);font-size:11px}
+.pchip .po{font-family:var(--f-mono);font-size:10.5px}
+.pchip .pl{grid-column:1/-1;font-size:9.5px;color:var(--muted)}
+.pchip.flash{background:color-mix(in srgb,var(--tc) 40%,var(--surface))}
+.pchip.under{border-style:dashed;border-color:var(--warn)}
+.pchip.blocked{border-color:var(--bad);border-style:solid}
+.pchip.offline{border-color:var(--bad);background:repeating-linear-gradient(45deg,var(--surface),var(--surface) 4px,color-mix(in srgb,var(--bad) 18%,var(--surface)) 4px,color-mix(in srgb,var(--bad) 18%,var(--surface)) 8px)}
+.pchip.offline .pl,.pchip.blocked .pl{color:var(--bad);font-weight:600}
+
+.brokers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.broker{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:7px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.broker.off{opacity:.55;border-style:dashed;border-color:var(--bad)}
+.bhead{border:0;background:none;padding:0;text-align:left;cursor:pointer;display:grid;gap:1px}
+.bhead b{font-family:var(--f-display);font-size:13.5px}
+.bstat{font-size:10.5px;color:var(--muted);font-family:var(--f-mono)}
+.rlist{display:flex;flex-wrap:wrap;gap:3px}
+.rchip{font-family:var(--f-mono);font-size:10px;padding:1px 4px;border-radius:4px;border:1.5px solid var(--tc);background:var(--surface);cursor:pointer;line-height:1.4}
+.rchip.lead{background:var(--tc);color:var(--surface);font-weight:600}
+.rchip.out{opacity:.4;border-style:dotted}
+.rchip.down{opacity:.3;border-color:var(--muted);color:var(--muted)}
+.rchip.hl{outline:2px solid var(--fg);outline-offset:1px}
+.plegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--muted);align-items:center}
+.plegend .rchip{cursor:default}
+
+.group{gap:5px}
+.ghead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.gname{font-family:var(--f-mono);font-weight:600;font-size:12.5px}
+.lag{font-family:var(--f-mono);font-size:10.5px;padding:1px 6px;border-radius:999px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lag.l0{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.lag.l1{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.lag.l2{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.lag.rb{background:var(--accent-soft);color:var(--accent)}
+.cons{display:flex;flex-direction:column;gap:3px}
+.crow{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:6px;background:var(--surface-2);padding:2px 6px;cursor:pointer;text-align:left;min-height:22px}
+.crow:hover{border-color:var(--accent)}
+.cid{font-family:var(--f-mono);font-size:10.5px;font-weight:600;flex:none}
+.cparts{display:flex;flex-wrap:wrap;gap:3px;font-size:10.5px;color:var(--muted)}
+.ptag{font-family:var(--f-mono);font-size:9.5px;padding:0 4px;border-radius:3px;background:color-mix(in srgb,var(--tc) 18%,transparent);color:var(--fg)}
+.crow.idle .cparts{font-style:italic}
+.crow.dead{border-color:var(--bad);border-style:dashed}
+.crow.dead .cid,.crow.dead .cparts{color:var(--bad)}
+.group.rebal .cons{opacity:.45}
+
+.edge{fill:none;stroke-width:1.6;opacity:.42;transition:opacity .2s,stroke-width .2s}
+.edge.back{stroke-dasharray:5 4}
+.edge.hot{opacity:.95;stroke-width:2.6}
+.edge.dim{opacity:.07}
+
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12.5px;color:var(--muted);align-items:center}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.hint{font-size:13px;color:var(--muted)}
+.ia-call{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--accent-soft)}
+.tscroll{overflow-x:auto}
+
+.logbox{background:var(--surface);border:1px solid var(--line);border-radius:12px;max-height:210px;overflow:auto;font-size:13px}
+.logbox ol{list-style:none;margin:0;padding:6px 0}
+.logbox li{padding:5px 14px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:70px 1fr;gap:10px}
+.logbox li:last-child{border-bottom:0}
+.logbox time{font-family:var(--f-mono);font-size:11px;color:var(--muted);padding-top:2px;font-variant-numeric:tabular-nums}
+.logbox li.err span{color:var(--bad)}
+.logbox li.warn span{color:var(--warn)}
+.logbox .empty{padding:14px;color:var(--muted)}
+
+/* Message anatomy */
+.msg{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;max-width:760px}
+.mrow{display:grid;grid-template-columns:120px 1fr;gap:12px;border:0;border-bottom:1px solid var(--line);background:none;width:100%;text-align:left;padding:9px 14px;cursor:pointer}
+.mrow:last-child{border-bottom:0}
+.mrow:hover{background:var(--surface-2)}
+.mrow .k{font-family:var(--f-mono);font-size:12px;color:var(--accent);font-weight:600}
+.mrow .v{font-family:var(--f-mono);font-size:12.5px;white-space:pre-wrap;word-break:break-word;min-width:0}
+.mrow .v small{font-family:var(--f-body);color:var(--muted);font-size:12px;display:block}
+
+/* Glossary */
+.gloss{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.gcard{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 12px;text-align:left;cursor:pointer;display:grid;gap:3px;align-content:start}
+.gcard:hover{border-color:var(--accent)}
+.gcard b{font-family:var(--f-display);font-size:14.5px}
+.gcard span{font-size:12.5px;color:var(--muted);line-height:1.4}
+.gcat{font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-top:8px}
+
+footer{padding-block:24px 48px}
+
+/* Modal */
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--fg);padding:0;width:min(720px,calc(100vw - 24px));max-height:min(86vh,900px)}
+dialog::backdrop{background:rgba(10,12,24,.45)}
+.dlg{display:flex;flex-direction:column;max-height:min(86vh,900px)}
+.dhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px 12px;border-bottom:1px solid var(--line)}
+.dhead h3{font-size:21px;display:flex;align-items:center;gap:8px}
+.dkind{font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.dclose{border:1px solid var(--line);background:var(--surface-2);border-radius:8px;width:32px;height:32px;cursor:pointer;font-size:18px;line-height:1;flex:none}
+.dbody{padding:6px 20px 20px;overflow:auto;display:grid;gap:4px}
+.ms{padding-top:12px;display:grid;gap:6px}
+.ms h4{font-size:13px;font-family:var(--f-mono);text-transform:uppercase;letter-spacing:.07em;color:var(--accent)}
+.ms p,.ms li{max-width:70ch}
+.ms ul,.ms ol{margin:0;padding-left:20px;display:grid;gap:3px}
+.ms pre{margin:0;background:var(--surface-2);border-radius:8px;padding:10px 12px;overflow-x:auto;font-family:var(--f-mono);font-size:12.5px;line-height:1.5}
+.ms table{min-width:0;font-size:13px;border:1px solid var(--line);border-radius:8px}
+.ms td,.ms th{padding:6px 10px}
+.ms td:first-child{white-space:normal}
+.clink{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:2px;cursor:pointer;font:inherit}
+.acts{display:flex;flex-wrap:wrap;gap:8px;padding-top:6px}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;font-size:13.5px}
+.kv dt{color:var(--muted)} .kv dd{margin:0;font-family:var(--f-mono);font-size:12.5px}
+@media (prefers-reduced-motion: reduce){ *{transition:none!important} }
+</style>
+
+<header class="wrap top">
+  <span class="eyebrow">Labo Kafka · pipeline d'événements mondiaux</span>
+  <h1>Mini-Gotham Kafka</h1>
+  <p class="lead">Cinq sources publiques (conflits, manifestations, séismes, avions, réseau social) entrent dans un cluster Kafka et en ressortent vers une carte, des alertes, une base et un data lake. Tout est cliquable : chaque élément ouvre sa fiche (ce que c'est, pourquoi ce choix, ce qui casse).</p>
+</header>
+
+<section class="wrap block" id="bvs">
+  <h2>Batch ou streaming : la fréquence n'est qu'une conséquence</h2>
+  <p class="lead">En <b style="color:var(--c-gdelt)">batch</b>, l'unité de travail est un <b>ensemble fini</b> de données dont on connaît la fin (le fichier GDELT de 14h15), que ce soit la source ou toi qui l'aies constitué. En <b style="color:var(--c-bluesky)">streaming</b>, on traite un <b>flux qui ne finit jamais</b>, un événement à la fois, au moment où il arrive. Test simple : ton programme peut-il dire « j'ai fini » ? Si oui, c'est du batch.</p>
+  <div class="bs-demo">
+    <canvas id="bs-canvas" aria-label="Animation : les mêmes événements traités en streaming, en batch où la source accumule, et en batch où tu accumules"></canvas>
+    <div class="bs-bar"><span>Les <b>mêmes</b> événements naissent à gauche sur les trois lignes. Regarde <b>où</b> ils attendent. GDELT : chez la source, tu n'attends rien mais tu reçois un lot déjà fait. Archivage : chez toi, c'est toi qui regroupes. Dans les deux cas de batch, le traitement porte sur un lot fini, et la latence est la même.</span></div>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th></th><th class="b">Batch</th><th class="s">Streaming</th></tr></thead>
+      <tbody>
+        <tr><td>Ce qu'on traite</td><td>Un ensemble fini : le fichier de 14h15, les ventes du 30/11</td><td>Un flux infini : chaque post Bluesky, sans fin</td></tr>
+        <tr><td>Où se fait l'attente</td><td>Chez la source (GDELT publie un fichier toutes les 15 min) ou chez toi (tu regroupes avant d'écrire)</td><td>Nulle part : chaque événement part dès qu'il existe</td></tr>
+        <tr><td>Ce qui déclenche</td><td>Une horloge (cron, Airflow)</td><td>L'arrivée d'un événement</td></tr>
+        <tr><td>On sait quand c'est fini ?</td><td>Oui : fin du fichier = fin du job</td><td>Jamais : le programme tourne 24 h/24</td></tr>
+        <tr><td>« Total du jour »</td><td>Facile : toutes les données sont là</td><td>Il faut une fenêtre (« les 5 dernières minutes ») et décider quoi faire des événements en retard</td></tr>
+        <tr><td>Après une panne</td><td>On relance le job sur le même lot</td><td>On reprend au dernier offset enregistré</td></tr>
+        <tr><td>Latence</td><td>Minutes à heures</td><td>Millisecondes à secondes</td></tr>
+        <tr><td>Coût</td><td>Machine allumée le temps du job</td><td>Service allumé en permanence</td></tr>
+        <tr><td>Dans ce schéma</td><td>GDELT, ACLED, l'archivage vers le data lake</td><td>Bluesky, OpenSky, la carte live, les alertes</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Entre les deux, le <b>micro-batch</b> : on découpe le flux en petits lots de quelques secondes (Spark Structured Streaming fonctionne comme ça). Et dans ce pipeline, les deux se mélangent : GDELT arrive <b>par lots</b>, mais une fois dans Kafka, ses lignes sont lues comme un flux. Le groupe <code>archivage</code> fait l'inverse : il lit un flux et écrit des fichiers par lots.</p>
+</section>
+
+<section class="block" id="pipeline">
+  <div class="wrap" style="display:grid;gap:12px">
+    <h2>Le pipeline complet</h2>
+    <p class="hint">Clique sur un élément : son <b>lignage</b> s'allume (d'où viennent ses données, où elles partent) et sa fiche s'ouvre. Clique dans le vide pour tout rallumer. Les points qui circulent sont des messages. Le temps est accéléré : un lot GDELT toutes les 15 s au lieu de 15 min.</p>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Vue du cluster">
+        <button id="v-log" aria-pressed="true">Vue logique (topics)</button>
+        <button id="v-phy" aria-pressed="false">Vue physique (brokers)</button>
+      </div>
+      <button class="btn primary" id="play">Pause</button>
+      <span class="stats" id="stats"></span>
+    </div>
+    <div class="labs">
+      <span class="lbl">Labos de panne</span>
+      <button class="btn" data-act="broker:2" id="lab-b2">Éteindre broker 2</button>
+      <button class="btn" data-act="broker:3" id="lab-b3">Éteindre broker 3</button>
+      <button class="btn" data-act="crash:carte-live:c1" id="lab-c1">Planter carte-live c1</button>
+      <button class="btn" data-act="slow:archivage" id="lab-slow">Ralentir archivage</button>
+      <button class="btn" data-act="reset">Tout réparer</button>
+    </div>
+  </div>
+  <div class="diagram-scroll">
+    <div id="diagram">
+      <svg id="svg-edges" aria-hidden="true"></svg>
+      <svg id="svg-dots" aria-hidden="true"></svg>
+      <div class="heads">
+        <div class="colhead">Sources</div><div class="colhead">Producers</div><div class="colhead">Kafka</div><div class="colhead">Consumer groups</div><div class="colhead">Destinations</div>
+      </div>
+      <div class="col" id="col-src"></div>
+      <div class="col" id="col-prod"></div>
+      <div class="col" id="col-kafka"></div>
+      <div class="col" id="col-grp"></div>
+      <div class="col" id="col-dst"></div>
+    </div>
+  </div>
+  <div class="wrap" style="display:grid;gap:12px">
+    <div class="legend">
+      <span><i class="dot" style="--tc:var(--c-gdelt)"></i>GDELT</span>
+      <span><i class="dot" style="--tc:var(--c-acled)"></i>ACLED</span>
+      <span><i class="dot" style="--tc:var(--c-usgs)"></i>USGS</span>
+      <span><i class="dot" style="--tc:var(--c-opensky)"></i>OpenSky</span>
+      <span><i class="dot" style="--tc:var(--c-bluesky)"></i>Bluesky</span>
+      <span><i class="dot" style="--tc:var(--c-unified)"></i>événements normalisés</span>
+      <span><i class="dot" style="--tc:var(--c-dlq)"></i>DLQ</span>
+      <span><svg width="28" height="8"><path d="M0 4h28" stroke="var(--edge)" stroke-width="2" stroke-dasharray="5 4"/></svg>réécrit dans Kafka</span>
+    </div>
+    <p class="hint">Sur une puce de partition : <b>P1</b> = numéro de partition, le grand nombre = dernier offset écrit, <b>b2</b> = broker leader. Bordure orange en tirets = sous-répliquée. Rouge = écritures refusées ou hors ligne.</p>
+    <div class="ia-call"><button class="btn primary" id="ia-btn" data-concept="ia">Où brancher de l'IA dans ce pipeline ?</button><button class="btn" data-concept="embeddings">Les embeddings, expliqués</button><span class="hint">Enrichissement, regroupement par histoire, signaux faibles, résumés par LLM.</span></div>
+    <h3 style="font-size:16px">Journal du cluster</h3>
+    <div class="logbox" id="log"><p class="empty">Lance un labo de panne : ce que fait Kafka s'écrit ici.</p></div>
+  </div>
+</section>
+
+<section class="wrap block" id="message">
+  <h2>Anatomie d'un message</h2>
+  <p class="hint">Un vrai message tel qu'il est stocké dans <code>gdelt.events</code>. Clique sur un champ.</p>
+  <div class="msg">
+    <button class="mrow" data-concept="topic"><span class="k">topic</span><span class="v">gdelt.events</span></button>
+    <button class="mrow" data-concept="partition"><span class="k">partition</span><span class="v">1<small>choisie par hash("UA") % 3</small></span></button>
+    <button class="mrow" data-concept="offset"><span class="k">offset</span><span class="v">184203<small>son numéro dans la partition 1, définitif</small></span></button>
+    <button class="mrow" data-concept="cle"><span class="k">key</span><span class="v">"UA"</span></button>
+    <button class="mrow" data-concept="value"><span class="k">value</span><span class="v">{"GlobalEventID": 1228451977, "SQLDATE": "20261201",
+ "EventCode": "141", "Actor1Name": "PROTESTER",
+ "ActionGeo_FullName": "Kharkiv, Kharkivs'ka Oblast', Ukraine",
+ "ActionGeo_Lat": 49.98, "ActionGeo_Long": 36.25,
+ "SOURCEURL": "https://…"}</span></button>
+    <button class="mrow" data-concept="headers"><span class="k">headers</span><span class="v">source=gdelt
+fichier=20261201141500.export.CSV.zip</span></button>
+    <button class="mrow" data-concept="timestamp"><span class="k">timestamp</span><span class="v">1764598512431<small>2026-12-01 14:15:12 UTC : l'heure d'envoi, pas l'heure de la manifestation</small></span></button>
+  </div>
+</section>
+
+<section class="wrap block" id="glossaire">
+  <h2>Toutes les notions</h2>
+  <p class="hint">Chaque carte ouvre une fiche. Les mots soulignés dans les fiches mènent aux autres fiches.</p>
+  <div id="gloss"></div>
+</section>
+
+<footer class="wrap">
+  <p class="note"><b>Question de vérification.</b> Dans le schéma, le groupe <code>alertes</code> a 4 consumers pour un topic de 3 partitions. Que fait le 4ᵉ, et à quel moment devient-il utile ? Vérifie ta réponse avec le labo « Planter » (clique sur un consumer d'alertes).</p>
+</footer>
+
+<dialog id="dlg" aria-labelledby="dtitle">
+  <div class="dlg">
+    <div class="dhead"><div><div class="dkind" id="dkind"></div><h3 id="dtitle"></h3></div><button class="dclose" id="dclose" aria-label="Fermer">×</button></div>
+    <div class="dbody" id="dbody"></div>
+  </div>
+</dialog>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const fmt = n => Math.floor(n).toLocaleString('fr-FR');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let playing = !reduced;
+let simNow = 0;
+const dom = id => 'n-' + id.replace(/[^a-z0-9]/gi, '_');
+const L = (c, txt) => `<button class="clink" data-concept="${c}">${txt}</button>`;
+const N = (n, txt) => `<button class="clink" data-node="${n}">${txt}</button>`;
+const S = (t, h) => `<section class="ms"><h4>${t}</h4>${h}</section>`;
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+/* ---------------- Données du système ---------------- */
+const TOPICS = [
+  {id:'gdelt.events', short:'gd', color:'gdelt', parts:3, rf:3, minIsr:2, key:'code pays', retention:'7 jours', cleanup:'delete', base:180000},
+  {id:'acled.events', short:'ac', color:'acled', parts:1, rf:3, minIsr:2, key:'event_id_cnty', retention:'illimitée (compacté)', cleanup:'compact', base:9200},
+  {id:'usgs.quakes', short:'us', color:'usgs', parts:1, rf:3, minIsr:2, key:'id du séisme', retention:'30 jours', cleanup:'delete', base:4100},
+  {id:'opensky.positions', short:'os', color:'opensky', parts:6, rf:2, minIsr:1, key:'icao24 (avion)', retention:'24 heures', cleanup:'delete', base:2400000},
+  {id:'bluesky.posts', short:'bs', color:'bluesky', parts:6, rf:3, minIsr:2, key:'did (auteur)', retention:'3 jours', cleanup:'delete', base:960000},
+  {id:'events.unified', short:'un', color:'unified', parts:3, rf:3, minIsr:2, key:'code pays', retention:'30 jours', cleanup:'delete', base:150000},
+  {id:'events.dlq', short:'dlq', color:'dlq', parts:1, rf:3, minIsr:2, key:'aucune', retention:'30 jours', cleanup:'delete', base:310},
+];
+const T = Object.fromEntries(TOPICS.map(t => [t.id, t]));
+const BROKERS = [{id:1, up:true}, {id:2, up:true}, {id:3, up:true}];
+const B = id => BROKERS[id - 1];
+let controller = 1;
+
+TOPICS.forEach((t, ti) => {
+  t.P = [];
+  for (let p = 0; p < t.parts; p++) {
+    const s = (ti + p) % 3;
+    const replicas = [0, 1, 2].slice(0, t.rf).map(k => ((s + k) % 3) + 1);
+    t.P.push({p, replicas, leader: replicas[0], isr: new Set(replicas), end: Math.floor(t.base / t.parts * (0.9 + Math.random() * 0.2)), flash: -1e9});
+  }
+});
+
+const COUNTRIES = ['UA','FR','US','SD','IL','CD','MM','BR','IN','NG','RU','PS','HT','YE','GE','RS'];
+const hex = n => Array.from({length:n}, () => '0123456789abcdef'[Math.floor(Math.random()*16)]).join('');
+const ICAO = Array.from({length:48}, () => hex(6));
+const DIDS = Array.from({length:60}, () => 'did:plc:' + hex(10));
+
+const SOURCES = [
+  {id:'gdelt', name:'GDELT', color:'gdelt', topic:'gdelt.events', mode:'batch', modeLabel:'BATCH · 15 min', format:'CSV zippé, ~60 colonnes', every:15000, burst:20, first:3000, key:() => pick(COUNTRIES), prod:'gdelt-poller', prodKind:'script Python + cron'},
+  {id:'acled', name:'ACLED', color:'acled', topic:'acled.events', mode:'batch', modeLabel:'BATCH · hebdo', format:'API JSON paginée', every:40000, burst:25, first:22000, key:() => pick(COUNTRIES) + Math.floor(1000 + Math.random()*90000), prod:'acled-batch', prodKind:'job hebdomadaire'},
+  {id:'usgs', name:'USGS séismes', color:'usgs', topic:'usgs.quakes', mode:'polling', modeLabel:'POLLING · 1 min', format:'GeoJSON', every:5000, burst:1, first:1500, key:() => 'us7000' + hex(4), prod:'usgs-poller', prodKind:'boucle Python'},
+  {id:'opensky', name:'OpenSky', color:'opensky', topic:'opensky.positions', mode:'polling', modeLabel:'POLLING · 10 s', format:'JSON, milliers d\'avions', every:2500, burst:10, first:800, key:() => pick(ICAO), prod:'opensky-poller', prodKind:'boucle Python'},
+  {id:'bluesky', name:'Bluesky Jetstream', color:'bluesky', topic:'bluesky.posts', mode:'push', modeLabel:'PUSH · WebSocket', format:'JSON, un événement à la fois', every:320, burst:1, first:200, key:() => pick(DIDS), prod:'bluesky-ingest', prodKind:'process permanent'},
+];
+SOURCES.forEach(s => { s.nextAt = s.first; s.sent = 0; s.err = 0; });
+const SRC = Object.fromEntries(SOURCES.map(s => [s.id, s]));
+
+const GROUPS = [
+  {id:'normalisation', kind:'Stream processing', topics:['gdelt.events','acled.events','usgs.quakes'], out:['events.unified','events.dlq'], dst:[], n:2, rate:6},
+  {id:'archivage', kind:'Kafka Connect · S3 sink', topics:['gdelt.events','acled.events','usgs.quakes','opensky.positions','bluesky.posts'], out:[], dst:['lake'], n:3, rate:8},
+  {id:'carte-live', kind:'Service web', topics:['events.unified','opensky.positions'], out:[], dst:['map'], n:3, rate:8},
+  {id:'alertes', kind:'Service Python', topics:['events.unified'], out:[], dst:['alert'], n:4, rate:6},
+  {id:'historique', kind:'Service Python', topics:['events.unified'], out:[], dst:['pg'], n:1, rate:6},
+  {id:'bluesky-nlp', kind:'Service Python + NLP', topics:['bluesky.posts'], out:[], dst:['pg'], n:3, rate:5},
+];
+const G = Object.fromEntries(GROUPS.map(g => [g.id, g]));
+GROUPS.forEach(g => {
+  g.members = Array.from({length:g.n}, (_, i) => ({id:'c' + (i + 1), alive:true, assigned:[]}));
+  g.off = {}; g.acc = {}; g.state = 'stable'; g.slow = false; g.consumed = 0; g.sig = '';
+  g.topics.forEach(tid => T[tid].P.forEach(P => { g.off[tid + '#' + P.p] = P.end - Math.floor(Math.random() * 4); }));
+  assign(g);
+});
+
+const DSTS = [
+  {id:'lake', name:'Data lake S3', sub:'fichiers Parquet par date'},
+  {id:'pg', name:'PostgreSQL + PostGIS', sub:'requêtes géographiques'},
+  {id:'map', name:'Carte live', sub:'navigateur, WebSocket'},
+  {id:'alert', name:'Notifications', sub:'Telegram, ntfy, email'},
+  {id:'monitor', name:'Monitoring du lag', sub:'Kafka UI, Prometheus'},
+];
+
+/* Graphe pour les liens et le lignage */
+const EDGES = [];
+SOURCES.forEach(s => { EDGES.push(['src:' + s.id, 'prod:' + s.id, s.color]); EDGES.push(['prod:' + s.id, 't:' + s.topic, s.color]); });
+GROUPS.forEach(g => {
+  g.topics.forEach(t => EDGES.push(['t:' + t, 'g:' + g.id, T[t].color]));
+  g.out.forEach(t => EDGES.push(['g:' + g.id, 't:' + t, T[t].color, true]));
+  g.dst.forEach(d => EDGES.push(['g:' + g.id, 'd:' + d, null]));
+});
+
+/* ---------------- Assignation des partitions (RangeAssignor) ---------------- */
+function assign(g) {
+  const alive = g.members.filter(m => m.alive);
+  g.members.forEach(m => m.assigned = []);
+  if (!alive.length) return;
+  g.topics.forEach(tid => {
+    const n = T[tid].parts, c = alive.length, per = Math.floor(n / c), extra = n % c;
+    let p = 0;
+    alive.forEach((m, i) => { const cnt = per + (i < extra ? 1 : 0); for (let k = 0; k < cnt; k++) m.assigned.push([tid, p++]); });
+  });
+}
+
+/* ---------------- Ordonnanceur en temps simulé ---------------- */
+let tasks = [];
+const schedule = (ms, fn) => tasks.push({at: simNow + ms, fn});
+function runTasks() {
+  const due = tasks.filter(t => t.at <= simNow);
+  if (!due.length) return;
+  tasks = tasks.filter(t => t.at > simNow);
+  due.forEach(t => t.fn());
+}
+
+/* ---------------- Journal ---------------- */
+const logs = [];
+function log(html, level = '') {
+  logs.unshift({t: simNow, html, level});
+  if (logs.length > 60) logs.pop();
+  $('#log').innerHTML = '<ol>' + logs.map(l => `<li class="${l.level}"><time>t+${(l.t/1000).toFixed(1).replace('.', ',')} s</time><span>${l.html}</span></li>`).join('') + '</ol>';
+}
+
+/* ---------------- Écriture d'un message ---------------- */
+const hash = s => { let x = 5381; for (let i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) >>> 0; return x; };
+const lastErrLog = {};
+function partitionFor(tid, key) { const t = T[tid]; return key == null ? Math.floor(Math.random() * t.parts) : hash(key) % t.parts; }
+function write(tid, key, stats) {
+  const t = T[tid], P = t.P[partitionFor(tid, key)];
+  let reason = null;
+  if (!P.leader) reason = `pas de leader pour <b>${tid} P${P.p}</b> (partition hors ligne)`;
+  else if (P.isr.size < t.minIsr) reason = `<b>${tid} P${P.p}</b> refuse l'écriture : NOT_ENOUGH_REPLICAS (ISR = ${P.isr.size}, min.insync.replicas = ${t.minIsr})`;
+  if (reason) {
+    stats.err++;
+    if (!lastErrLog[tid] || simNow - lastErrLog[tid] > 4000) { lastErrLog[tid] = simNow; log(`Producer : ${reason}. Il réessaie, puis abandonne après <code>delivery.timeout.ms</code> (2 min par défaut).`, 'err'); }
+    return false;
+  }
+  P.end++; P.flash = simNow; stats.sent++;
+  return true;
+}
+
+/* ---------------- Pannes de brokers ---------------- */
+function elect(changes) {
+  TOPICS.forEach(t => t.P.forEach(P => {
+    P.replicas.forEach(b => { if (!B(b).up) P.isr.delete(b); });
+    if (P.leader && !B(P.leader).up) {
+      const nl = P.replicas.find(b => P.isr.has(b) && B(b).up) || null;
+      changes.push({t:t.id, p:P.p, from:P.leader, to:nl});
+      P.leader = nl;
+    }
+  }));
+}
+function brokerDown(id) {
+  B(id).up = false;
+  const ch = []; elect(ch);
+  log(`<b>Broker ${id} éteint.</b> Ses répliques ne reçoivent plus rien et sortent de l'ISR.`, 'warn');
+  if (controller === id) {
+    const nc = BROKERS.find(b => b.up);
+    controller = nc ? nc.id : null;
+    log(nc ? `Le controller était le broker ${id}. Les controllers restants votent (Raft) : le broker ${nc.id} devient controller.` : `Plus aucun controller vivant : le cluster ne peut plus élire de leader.`, 'warn');
+  }
+  const moved = ch.filter(c => c.to), lost = ch.filter(c => !c.to);
+  if (moved.length) log(`Le controller élit ${moved.length} nouveaux leaders parmi les répliques à jour : ${moved.slice(0, 6).map(c => `${c.t} P${c.p} → b${c.to}`).join(', ')}${moved.length > 6 ? '…' : ''}. Les clients reçoivent la nouvelle carte et se reconnectent.`);
+  if (lost.length) log(`${lost.length} partition(s) <b>hors ligne</b> (aucune réplique à jour vivante) : ${lost.map(c => `${c.t} P${c.p}`).join(', ')}. Ni lecture ni écriture.`, 'err');
+  const blocked = [];
+  TOPICS.forEach(t => t.P.forEach(P => { if (P.leader && P.isr.size < t.minIsr) blocked.push(`${t.id} P${P.p}`); }));
+  if (blocked.length) log(`${blocked.length} partition(s) lisibles mais <b>écritures refusées</b> (ISR < min.insync.replicas) : ${blocked.slice(0, 5).join(', ')}${blocked.length > 5 ? '…' : ''}.`, 'err');
+  refresh(true);
+}
+function brokerUp(id) {
+  B(id).up = true;
+  if (!controller) controller = id;
+  log(`<b>Broker ${id} rallumé.</b> Il recopie depuis les leaders les messages qu'il a manqués.`);
+  schedule(3000, () => {
+    if (!B(id).up) return;
+    let n = 0, back = [];
+    TOPICS.forEach(t => t.P.forEach(P => {
+      if (!P.replicas.includes(id)) return;
+      if (!P.leader) { P.leader = id; P.isr = new Set(P.replicas.filter(b => B(b).up)); back.push(`${t.id} P${P.p}`); }
+      else P.isr.add(id);
+      n++;
+    }));
+    log(`Broker ${id} a rattrapé son retard : ${n} répliques réintègrent l'ISR.${back.length ? ' Partitions de nouveau en ligne : ' + back.join(', ') + '.' : ''}`, '');
+    refresh(true);
+  });
+  schedule(7000, () => {
+    if (!B(id).up) return;
+    let n = 0;
+    TOPICS.forEach(t => t.P.forEach(P => { if (P.replicas[0] === id && P.leader !== id && P.isr.has(id)) { P.leader = id; n++; } }));
+    if (n) log(`Rééquilibrage des leaders : le broker ${id} redevient leader de ${n} partitions dont il est le « leader préféré » (<code>auto.leader.rebalance.enable</code>).`);
+    refresh(true);
+  });
+  refresh(true);
+}
+
+/* ---------------- Consumers ---------------- */
+function rebalance(g, why) {
+  g.state = 'rebalance';
+  log(`Groupe <b>${g.id}</b> : rebalance (${why}). Tout le groupe arrête de lire le temps de redistribuer les partitions.`, 'warn');
+  schedule(2000, () => {
+    assign(g); g.state = 'stable';
+    const idle = g.members.filter(m => m.alive && !m.assigned.length).map(m => m.id);
+    log(`Groupe <b>${g.id}</b> : nouvelle assignation. ${g.members.filter(m => m.alive).map(m => `${m.id} → ${m.assigned.length ? m.assigned.map(a => T[a[0]].short + a[1]).join(' ') : 'rien'}`).join(' · ')}${idle.length ? `. ${idle.join(', ')} inactif(s).` : '.'}`);
+    refresh(true);
+  });
+  refresh(true);
+}
+function toggleConsumer(gid, cid) {
+  const g = G[gid], m = g.members.find(x => x.id === cid);
+  if (m.alive) {
+    m.alive = false;
+    log(`<b>${gid} ${cid}</b> planté : plus de heartbeat. En vrai, Kafka attend <code>session.timeout.ms</code> (45 s) avant de le déclarer mort ; ici 1,5 s. Pendant ce temps, ses partitions ne sont lues par personne et leur lag monte.`, 'err');
+    schedule(1500, () => rebalance(g, `${cid} déclaré mort`));
+  } else {
+    m.alive = true;
+    log(`<b>${gid} ${cid}</b> redémarre et rejoint le groupe.`);
+    rebalance(g, `${cid} rejoint le groupe`);
+  }
+  refresh(true);
+}
+function toggleSlow(gid) {
+  const g = G[gid]; g.slow = !g.slow;
+  log(g.slow ? `Groupe <b>${gid}</b> ralenti (traitement 100 fois plus lent). Les messages continuent d'arriver : regarde le lag monter.` : `Groupe <b>${gid}</b> retrouve sa vitesse : il rattrape son lag.`, g.slow ? 'warn' : '');
+  refresh(true);
+}
+function resetAll() {
+  BROKERS.forEach(b => b.up = true);
+  controller = controller || 1;
+  TOPICS.forEach(t => t.P.forEach(P => { P.isr = new Set(P.replicas); P.leader = P.replicas[0]; }));
+  GROUPS.forEach(g => { g.slow = false; if (g.members.some(m => !m.alive)) { g.members.forEach(m => m.alive = true); rebalance(g, 'consumers redémarrés'); } });
+  tasks = tasks.filter(t => false);
+  GROUPS.forEach(g => { if (g.state === 'rebalance') schedule(2000, () => { assign(g); g.state = 'stable'; refresh(true); }); });
+  log('<b>Tout réparé</b> : 3 brokers en ligne, ISR complets, leaders préférés, consumers vivants.');
+  refresh(true);
+}
+function act(a) {
+  const [k, x, y] = a.split(':');
+  if (k === 'broker') { const id = +x; B(id).up ? brokerDown(id) : brokerUp(id); }
+  else if (k === 'crash') toggleConsumer(x, y);
+  else if (k === 'slow') toggleSlow(x);
+  else if (k === 'reset') resetAll();
+  else if (k === 'part') { openPartition(x, +y); return; }
+  if (current) renderModal();
+}
+
+/* ---------------- Rendu du schéma ---------------- */
+function render() {
+  $('#col-src').innerHTML = SOURCES.map(s => `
+    <button class="node" id="${dom('src:' + s.id)}" data-node="src:${s.id}" style="--tc:var(--c-${s.color})">
+      <span class="nhead"><i class="dot"></i>${s.name}</span>
+      <span class="pill mode-${s.mode}">${s.modeLabel}</span>
+      <span class="nsub">${s.format}</span>
+      <span class="nlive" id="cd-${s.id}"></span>
+    </button>`).join('');
+  $('#col-prod').innerHTML = SOURCES.map(s => `
+    <button class="node" id="${dom('prod:' + s.id)}" data-node="prod:${s.id}" style="--tc:var(--c-${s.color})">
+      <span class="nhead mono" style="font-size:12px"><i class="dot"></i>${s.prod}</span>
+      <span class="nsub">${s.prodKind}</span>
+      <span class="nlive" id="ps-${s.id}"></span>
+    </button>`).join('');
+
+  const topicsHtml = TOPICS.map((t, ti) => `
+    <div class="node topic" role="button" tabindex="0" id="${dom('t:' + t.id)}" data-node="t:${t.id}" style="--tc:var(--c-${t.color})">
+      <div class="thead"><span class="tname"><i class="dot"></i>${t.id}</span><span class="tmeta">${t.parts} part. · RF ${t.rf} · clé : ${t.key}${t.cleanup === 'compact' ? ' · compacté' : ''}</span></div>
+      <div class="pchips">${t.P.map(P => `<button class="pchip" id="pc-${ti}-${P.p}" data-t="${t.id}" data-p="${P.p}"><b>P${P.p}</b><span class="po"></span><span class="pl"></span></button>`).join('')}</div>
+    </div>`).join('');
+  const brokersHtml = `<div class="brokers">${BROKERS.map(b => `
+      <div class="broker" id="br-${b.id}">
+        <button class="bhead" data-broker="${b.id}"><b>Broker ${b.id}</b><span class="bstat" id="bs-${b.id}"></span></button>
+        <div class="rlist">${TOPICS.map((t, ti) => t.P.filter(P => P.replicas.includes(b.id)).map(P => `<button class="rchip" id="rc-${ti}-${P.p}-${b.id}" data-t="${t.id}" data-p="${P.p}" style="--tc:var(--c-${t.color})">${t.short}-${P.p}</button>`).join('')).join('')}</div>
+      </div>`).join('')}</div>
+      <div class="plegend"><span class="rchip lead" style="--tc:var(--muted)">gd-0</span> leader <span class="rchip" style="--tc:var(--muted)">gd-0</span> follower à jour (ISR) <span class="rchip out" style="--tc:var(--muted)">gd-0</span> en retard · survole une puce pour voir ses copies</div>`;
+  $('#col-kafka').innerHTML = `
+    <div class="cluster" id="cluster">
+      <div class="chead"><button class="clabel" data-node="x:cluster">Cluster Kafka</button><span class="cinfo" id="ctrl-info"></span></div>
+      <div id="logical">${topicsHtml}</div>
+      <div id="physical" hidden>${brokersHtml}</div>
+    </div>
+    <button class="node" id="${dom('x:schema')}" data-node="x:schema" style="--tc:var(--accent)">
+      <span class="nhead"><i class="dot"></i>Schema Registry</span>
+      <span class="nsub">le format de chaque topic, versionné</span>
+    </button>`;
+  $('#logical').style.cssText = 'display:flex;flex-direction:column;gap:8px';
+
+  $('#col-grp').innerHTML = GROUPS.map(g => `
+    <div class="node group" role="button" tabindex="0" id="${dom('g:' + g.id)}" data-node="g:${g.id}" style="--tc:var(--accent)">
+      <div class="ghead"><span class="gname">${g.id}</span><span class="lag" id="lag-${g.id}"></span></div>
+      <div class="nsub">${g.kind} · ${g.n} consumer${g.n > 1 ? 's' : ''}</div>
+      <div class="cons" id="cons-${g.id}"></div>
+    </div>`).join('');
+  $('#col-dst').innerHTML = DSTS.map(d => `
+    <button class="node" id="${dom('d:' + d.id)}" data-node="d:${d.id}" style="--tc:var(--muted)">
+      <span class="nhead">${d.name}</span><span class="nsub">${d.sub}</span>
+    </button>`).join('');
+}
+
+function refresh(force) {
+  SOURCES.forEach(s => {
+    const cd = $('#cd-' + s.id);
+    cd.textContent = s.mode === 'push' ? '≈ 3 msg/s, en continu' : `prochain ${s.mode === 'batch' ? 'lot' : 'appel'} : ${Math.max(0, Math.ceil((s.nextAt - simNow) / 1000))} s`;
+    $('#ps-' + s.id).innerHTML = `${fmt(s.sent)} envoyés${s.err ? ` · <span class="bad">${fmt(s.err)} refusés</span>` : ''}`;
+  });
+  TOPICS.forEach((t, ti) => t.P.forEach(P => {
+    const el = $(`#pc-${ti}-${P.p}`);
+    el.querySelector('.po').textContent = fmt(P.end);
+    const blocked = P.leader && P.isr.size < t.minIsr;
+    el.querySelector('.pl').textContent = !P.leader ? 'hors ligne' : blocked ? `b${P.leader} · écriture refusée` : `leader b${P.leader}`;
+    el.classList.toggle('offline', !P.leader);
+    el.classList.toggle('blocked', !!blocked);
+    el.classList.toggle('under', !!P.leader && !blocked && P.isr.size < t.rf);
+    el.classList.toggle('flash', simNow - P.flash < 260);
+    P.replicas.forEach(b => {
+      const r = $(`#rc-${ti}-${P.p}-${b}`);
+      const cls = !B(b).up ? 'down' : P.leader === b ? 'lead' : P.isr.has(b) ? '' : 'out';
+      r.className = 'rchip' + (cls ? ' ' + cls : '') + (r.classList.contains('hl') ? ' hl' : '');
+    });
+  }));
+  BROKERS.forEach(b => {
+    let lead = 0, rep = 0;
+    TOPICS.forEach(t => t.P.forEach(P => { if (P.replicas.includes(b.id)) rep++; if (P.leader === b.id) lead++; }));
+    $('#br-' + b.id).classList.toggle('off', !b.up);
+    $('#bs-' + b.id).textContent = b.up ? `${lead} leaders · ${rep} répliques${controller === b.id ? ' · controller' : ''}` : 'ÉTEINT';
+  });
+  $('#ctrl-info').textContent = `${BROKERS.filter(b => b.up).length}/3 brokers en ligne · controller : ${controller ? 'broker ' + controller : 'aucun'}`;
+
+  GROUPS.forEach(g => {
+    let lag = 0;
+    g.topics.forEach(tid => T[tid].P.forEach(P => lag += Math.max(0, P.end - g.off[tid + '#' + P.p])));
+    g.lag = lag;
+    const el = $('#lag-' + g.id);
+    if (g.state === 'rebalance') { el.className = 'lag rb'; el.textContent = 'rebalance…'; }
+    else { el.className = 'lag ' + (lag < 40 ? 'l0' : lag < 400 ? 'l1' : 'l2'); el.textContent = 'lag ' + fmt(lag); }
+    $('#' + dom('g:' + g.id)).classList.toggle('rebal', g.state === 'rebalance');
+    const sig = g.state + g.members.map(m => m.alive + ':' + m.assigned.map(a => a.join('')).join(',')).join('|');
+    if (sig !== g.sig || force) {
+      g.sig = sig;
+      $('#cons-' + g.id).innerHTML = g.members.map(m => {
+        const cls = !m.alive ? 'dead' : !m.assigned.length ? 'idle' : '';
+        const parts = !m.alive ? 'planté' : !m.assigned.length ? 'inactif : aucune partition' : m.assigned.map(([tid, p]) => `<span class="ptag" style="--tc:var(--c-${T[tid].color})">${T[tid].short}${p}</span>`).join('');
+        return `<button class="crow ${cls}" data-g="${g.id}" data-c="${m.id}"><span class="cid">${m.id}</span><span class="cparts">${parts}</span></button>`;
+      }).join('');
+    }
+  });
+
+  const total = SOURCES.reduce((a, s) => a + s.sent, 0);
+  $('#stats').textContent = `${fmt(total)} messages ingérés depuis l'ouverture`;
+  $('#lab-b2').textContent = B(2).up ? 'Éteindre broker 2' : 'Rallumer broker 2';
+  $('#lab-b2').classList.toggle('on', !B(2).up);
+  $('#lab-b3').textContent = B(3).up ? 'Éteindre broker 3' : 'Rallumer broker 3';
+  $('#lab-b3').classList.toggle('on', !B(3).up);
+  const c1 = G['carte-live'].members[0];
+  $('#lab-c1').textContent = c1.alive ? 'Planter carte-live c1' : 'Redémarrer carte-live c1';
+  $('#lab-c1').classList.toggle('on', !c1.alive);
+  $('#lab-slow').textContent = G.archivage.slow ? 'Rétablir archivage' : 'Ralentir archivage';
+  $('#lab-slow').classList.toggle('on', G.archivage.slow);
+}
+
+/* ---------------- Liens SVG ---------------- */
+const svgE = $('#svg-edges'), svgD = $('#svg-dots'), diagram = $('#diagram');
+let edgeEls = {}, edgeLen = {};
+let physical = false;
+function nodeEl(id) {
+  if (id.startsWith('t:') && physical) return $('#cluster');
+  return document.getElementById(dom(id));
+}
+function drawEdges() {
+  const W = diagram.offsetWidth, H = diagram.offsetHeight, base = diagram.getBoundingClientRect();
+  [svgE, svgD].forEach(s => { s.setAttribute('width', W); s.setAttribute('height', H); s.setAttribute('viewBox', `0 0 ${W} ${H}`); });
+  const geo = [];
+  EDGES.forEach(([a, b, color, back]) => {
+    const ea = nodeEl(a), eb = nodeEl(b);
+    if (!ea || !eb) return;
+    const ra = ea.getBoundingClientRect(), rb = eb.getBoundingClientRect();
+    geo.push({a, b, color, back, ea, eb, ra, rb, fwd: rb.left >= ra.right - 2,
+      ya: ra.top - base.top + ra.height / 2, yb: rb.top - base.top + rb.height / 2});
+  });
+  // Répartir les points d'accroche sur la hauteur de chaque carte, triés par position de l'autre extrémité
+  const anchors = new Map();
+  const add = (el, side, g, end) => { if (!anchors.has(el)) anchors.set(el, {}); const sd = anchors.get(el); (sd[side] = sd[side] || []).push({g, end}); };
+  geo.forEach(g => { add(g.ea, g.fwd ? 'R' : 'L', g, 'a'); add(g.eb, g.fwd ? 'L' : 'R', g, 'b'); });
+  anchors.forEach((sides, el) => Object.values(sides).forEach(list => {
+    if (list.length < 2) return;
+    const r = el.getBoundingClientRect(), top = r.top - base.top, h = r.height;
+    const other = it => it.end === 'a' ? it.g.yb : it.g.ya;
+    list.sort((p, q) => other(p) - other(q));
+    const pad = Math.min(14, h * 0.15), span = h - 2 * pad;
+    list.forEach((it, i) => { const y = top + pad + span * (i + 0.5) / list.length; if (it.end === 'a') it.g.ya2 = y; else it.g.yb2 = y; });
+  }));
+  let html = '';
+  geo.forEach(g => {
+    const ya = g.ya2 ?? g.ya, yb = g.yb2 ?? g.yb;
+    let d;
+    if (g.fwd) {
+      const x1 = g.ra.right - base.left, x2 = g.rb.left - base.left, mx = (x2 - x1) * 0.5;
+      d = `M${x1},${ya} C${x1 + mx},${ya} ${x2 - mx},${yb} ${x2},${yb}`;
+    } else {
+      const x1 = g.ra.left - base.left, x2 = g.rb.right - base.left, mx = Math.max(26, (x1 - x2) * 0.4);
+      d = `M${x1},${ya} C${x1 - mx},${ya} ${x2 + mx},${yb} ${x2},${yb}`;
+    }
+    html += `<path class="edge${g.back ? ' back' : ''}" data-k="${g.a}>${g.b}" data-a="${g.a}" data-b="${g.b}" d="${d}" style="stroke:${g.color ? `var(--c-${g.color})` : 'var(--edge)'}"/>`;
+  });
+  svgE.innerHTML = html;
+  edgeEls = {}; edgeLen = {};
+  svgE.querySelectorAll('path').forEach(p => { edgeEls[p.dataset.k] = p; edgeLen[p.dataset.k] = p.getTotalLength(); });
+  applyLineage();
+}
+let rafEdges = 0;
+const queueEdges = () => { cancelAnimationFrame(rafEdges); rafEdges = requestAnimationFrame(drawEdges); };
+
+/* ---------------- Points animés (messages) ---------------- */
+let dots = [];
+function dot(k, color, dur, delay, done, prio) {
+  if (dots.length > (prio ? 200 : 55) || !edgeEls[k]) { if (done) schedule(dur + delay, done); return; }
+  const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  c.setAttribute('r', prio ? 4.4 : 3.6); c.style.fill = `var(--c-${color})`; c.style.stroke = 'var(--surface)'; c.style.strokeWidth = 1.2; c.style.opacity = 0;
+  svgD.appendChild(c);
+  dots.push({k, start: simNow + delay, dur, done, el: c});
+}
+function drawDots() {
+  const finished = [];
+  dots = dots.filter(d => {
+    const path = edgeEls[d.k];
+    const pr = (simNow - d.start) / d.dur;
+    if (!path || pr >= 1) { d.el.remove(); if (d.done) finished.push(d.done); return false; }
+    if (pr < 0) { d.el.style.opacity = 0; return true; }
+    const pt = path.getPointAtLength(pr * edgeLen[d.k]);
+    d.el.setAttribute('cx', pt.x); d.el.setAttribute('cy', pt.y); d.el.style.opacity = 1;
+    return true;
+  });
+  finished.forEach(fn => fn());
+}
+
+/* ---------------- Simulation ---------------- */
+function emit() {
+  SOURCES.forEach(s => {
+    while (simNow >= s.nextAt) {
+      s.nextAt += s.every;
+      if (s.mode === 'batch') log(`<b>${s.name}</b> : nouveau lot (${s.burst} lignes ici ; en vrai ${s.id === 'gdelt' ? '≈ 1 000 lignes toutes les 15 min' : 'quelques milliers par semaine'}). ${s.prod} l'envoie dans <code>${s.topic}</code>.`);
+      for (let i = 0; i < s.burst; i++) {
+        const key = s.key(), delay = i * 55;
+        if (i < 8) dot(`src:${s.id}>prod:${s.id}`, s.color, 650, delay, () => dot(`prod:${s.id}>t:${s.topic}`, s.color, 800, 0, () => write(s.topic, key, s), true), true);
+        else schedule(1450 + delay, () => write(s.topic, key, s));
+      }
+    }
+  });
+}
+function consumeTick() {
+  GROUPS.forEach(g => {
+    if (g.state !== 'stable') return;
+    const rate = g.slow ? g.rate / 100 : g.rate;
+    g.members.forEach(m => {
+      if (!m.alive) return;
+      m.assigned.forEach(([tid, p]) => {
+        const P = T[tid].P[p]; if (!P.leader) return;
+        const k = tid + '#' + p, lag = P.end - g.off[k];
+        if (lag <= 0) { g.acc[k] = 0; return; }
+        g.acc[k] = (g.acc[k] || 0) + rate;
+        const take = Math.min(lag, Math.floor(g.acc[k]));
+        if (take <= 0) return;
+        g.acc[k] -= take; g.off[k] += take; g.consumed += take;
+        if (Math.random() < 0.25) dot(`t:${tid}>g:${g.id}`, T[tid].color, 650, 0);
+        if (g.out.length) {
+          g.stats = g.stats || {sent:0, err:0};
+          for (let i = 0; i < take; i++) {
+            const bad = tid === 'gdelt.events' && Math.random() < 0.05;
+            const out = bad ? 'events.dlq' : 'events.unified';
+            const key = bad ? null : pick(COUNTRIES);
+            if (i < 2 && Math.random() < 0.7) dot(`g:${g.id}>t:${out}`, T[out].color, 650, 320, () => write(out, key, g.stats));
+            else schedule(400, () => write(out, key, g.stats));
+          }
+        }
+        g.dst.forEach(d => { if (Math.random() < 0.3) dot(`g:${g.id}>d:${d}`, T[tid].color, 600, 300); });
+      });
+    });
+  });
+}
+
+/* ---------------- Lignage ---------------- */
+let selected = null;
+function lineage(id) {
+  const up = new Set(), down = new Set();
+  const walk = (start, set, dir) => { const st = [start]; while (st.length) { const n = st.pop(); EDGES.forEach(([a, b]) => { const [f, t] = dir ? [a, b] : [b, a]; if (f === n && !set.has(t)) { set.add(t); st.push(t); } }); } };
+  walk(id, down, true); walk(id, up, false);
+  return {up, down};
+}
+function applyLineage() {
+  const nodes = diagram.querySelectorAll('[data-node]');
+  if (!selected) {
+    nodes.forEach(n => n.classList.remove('dim', 'sel'));
+    svgE.querySelectorAll('path').forEach(p => p.classList.remove('dim', 'hot'));
+    return;
+  }
+  const {up, down} = lineage(selected);
+  const all = new Set([selected, ...up, ...down]);
+  const ups = new Set([selected, ...up]), downs = new Set([selected, ...down]);
+  nodes.forEach(n => { const id = n.dataset.node; n.classList.toggle('dim', !all.has(id) && id !== 'x:cluster'); n.classList.toggle('sel', id === selected); });
+  svgE.querySelectorAll('path').forEach(p => {
+    const a = p.dataset.a, b = p.dataset.b;
+    const hot = (ups.has(a) && ups.has(b)) || (downs.has(a) && downs.has(b));
+    p.classList.toggle('hot', hot); p.classList.toggle('dim', !hot);
+  });
+}
+const inGraph = id => EDGES.some(([a, b]) => a === id || b === id);
+
+/* ---------------- Contenu des fiches ---------------- */
+const SRC_INFO = {
+  gdelt: () => S("C'est quoi", `<p>GDELT (Global Database of Events, Language and Tone) lit la presse mondiale en continu et en extrait des <b>événements codés</b> : qui fait quoi, à qui, où, quand. Exemple : « manifestants, Kharkiv, 01/12/2026 », code CAMEO <code>141</code> (manifester).</p>`)
+    + S('Comment on récupère les données', `<p>Toutes les 15 minutes, GDELT publie un fichier zip contenant un CSV tabulé d'environ 60 colonnes. Le fichier <code>http://data.gdeltproject.org/gdeltv2/lastupdate.txt</code> donne l'URL du dernier fichier publié.</p>`)
+    + S('Pourquoi BATCH', `<p>C'est la source qui décide : elle publie par lots. L'interroger toutes les secondes ne donnerait rien de plus. On ne peut pas aller plus vite que la source.</p>`)
+    + S('Ce qui casse', `<ul><li>Le poller redémarre et retraite le même fichier : <b>doublons</b>. Solution : enregistrer le nom du dernier fichier traité.</li><li>Le poller est éteint pendant 1 h : 4 fichiers manqués. Les noms contiennent l'horodatage (<code>20261201141500.export.CSV.zip</code>), on peut les reconstruire et les rattraper.</li><li>GDELT est extrait automatiquement d'articles : un même événement couvert par 30 journaux peut apparaître plusieurs fois, et le géocodage se trompe parfois.</li></ul>`),
+  acled: () => S("C'est quoi", `<p>ACLED (Armed Conflict Location & Event Data) recense les conflits armés, les violences politiques et les manifestations. Les événements sont saisis et vérifiés par des chercheurs : beaucoup moins nombreux que GDELT, mais bien plus fiables.</p>`)
+    + S('Comment on récupère les données', `<p>Une API REST avec compte gratuit, mise à jour chaque semaine, résultats paginés (on demande la page 1, 2, 3… jusqu'à une page vide).</p>`)
+    + S('Particularité importante', `<p>ACLED <b>corrige des événements passés</b> (bilan revu, date précisée). Le même <code>event_id_cnty</code> revient avec une nouvelle valeur. C'est pour ça que son topic est ${L('compaction', 'compacté')} : on ne garde que la dernière version de chaque événement.</p>`)
+    + S('Ce qui casse', `<ul><li>La pagination s'arrête au milieu (timeout page 37) : lot incomplet. Solution : un job ${L('idempotence', 'idempotent')}, relançable sans risque, car la même clé écrase l'ancienne version.</li><li>Licence : conditions d'utilisation strictes (attribution obligatoire, pas de redistribution des données brutes).</li></ul>`),
+  usgs: () => S("C'est quoi", `<p>L'USGS (institut géologique des États-Unis) publie les séismes du monde entier.</p>`)
+    + S('Comment on récupère les données', `<p>Un flux GeoJSON regénéré chaque minute : <code>https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_hour.geojson</code>. Il contient <b>tous</b> les séismes de la dernière heure.</p>`)
+    + S('Pourquoi POLLING', `<p>Il n'y a pas de connexion sur laquelle l'USGS nous enverrait les séismes : c'est nous qui redemandons le fichier chaque minute. Chaque appel renvoie donc environ 60 fois les mêmes séismes.</p>`)
+    + S('Ce qui casse', `<p>Si on publie tout à chaque appel, on obtient des <b>doublons massifs</b>. Solution : ${L('cle', 'clé')} = id du séisme, et ne publier que si le champ <code>updated</code> a changé. Un séisme est souvent révisé (magnitude 4,1 puis 4,3) : c'est une mise à jour du même événement, pas un nouveau.</p>`),
+  opensky: () => S("C'est quoi", `<p>OpenSky Network collecte les positions des avions grâce à des récepteurs ADS-B (le signal radio que chaque avion émet avec sa position) tenus par des bénévoles.</p>`)
+    + S('Comment on récupère les données', `<p>API REST <code>https://opensky-network.org/api/states/all</code> : une réponse contient l'état de tous les avions visibles, soit plusieurs milliers. Résolution de 10 s pour les utilisateurs anonymes, avec un quota de crédits par jour.</p>`)
+    + S('Pourquoi POLLING', `<p>Les données changent en continu, mais c'est nous qui allons les chercher toutes les 10 s. Côté données, c'est presque du streaming. Côté technique, c'est du ${L('pull-push', 'pull')}.</p>`)
+    + S('Ce qui casse', `<ul><li>Quota épuisé : HTTP 429, plus de données jusqu'au lendemain.</li><li>Une réponse fait plusieurs Mo : on la découpe en <b>un message par avion</b>, sinon on dépasse la taille maximale d'un message Kafka (≈ 1 Mo par défaut).</li></ul>`),
+  bluesky: () => S("C'est quoi", `<p>Jetstream est le flux public de Bluesky en JSON : tous les posts, likes et follows du réseau, en temps réel.</p><pre>wss://jetstream2.us-east.bsky.network/subscribe?wantedCollections=app.bsky.feed.post</pre>`)
+    + S('Pourquoi PUSH', `<p>C'est le seul vrai streaming de ce schéma. On ouvre une connexion WebSocket une fois, puis le serveur envoie chaque événement dès qu'il existe. On ne redemande jamais rien.</p>`)
+    + S('Ce qui casse', `<ul><li>La connexion coupe (réseau, redémarrage du serveur) : il manque des données. Solution : chaque événement porte un <code>time_us</code>. On l'enregistre régulièrement et on se reconnecte avec <code>&cursor=&lt;time_us&gt;</code> pour rejouer depuis ce point.</li><li>Débit : des centaines d'événements par seconde en pointe. Si le producer ne lit pas assez vite, le tampon de la socket se remplit et le serveur coupe la connexion.</li></ul>`),
+};
+const PROD_INFO = {
+  gdelt: () => S('Ce que fait le script', `<ol><li>Lit <code>lastupdate.txt</code></li><li>Compare avec le dernier fichier traité</li><li>Télécharge et dézippe</li><li>Envoie chaque ligne comme un ${L('message', 'message')}, ${L('cle', 'clé')} = code pays</li><li>Attend les accusés de réception, puis enregistre le nom du fichier</li></ol>`)
+    + S('Code', `<pre>for row in rows:
+    producer.produce("gdelt.events",
+                     key=row["ActionGeo_CountryCode"],
+                     value=json.dumps(row))
+producer.flush()          # attend les accusés du broker
+save_last_file(name)      # seulement après le flush</pre>`)
+    + S('Pourquoi enregistrer après le flush', `<p>Si le script plante au milieu, le fichier n'est pas marqué comme traité : il sera renvoyé en entier au prochain passage. Résultat : des doublons possibles, mais aucune perte. C'est la garantie ${L('semantics', 'at-least-once')}.</p>`)
+    + S('Config du producer', `<pre>acks=all
+enable.idempotence=true
+compression.type=zstd
+linger.ms=50</pre><p>Voir ${L('acks', 'acks')}, ${L('idempotence', 'idempotence')} et ${L('microbatch', 'linger.ms')}.</p>`),
+  acled: () => S('Ce que fait le job', `<p>Lancé par cron chaque lundi. Il parcourt toutes les pages de l'API et envoie un message par événement, ${L('cle', 'clé')} = <code>event_id_cnty</code>.</p>`)
+    + S('Pourquoi il est relançable sans risque', `<p>Le topic est ${L('compaction', 'compacté')} : renvoyer un événement déjà connu remplace l'ancienne version au lieu de l'ajouter. Le relancer 3 fois donne le même résultat qu'une seule fois. C'est la définition d'un job ${L('idempotence', 'idempotent')}, comme un <code>PUT</code> en HTTP.</p>`),
+  usgs: () => S('Ce que fait le poller', `<p>Une boucle toutes les 60 s. Il garde en mémoire un dictionnaire <code>{id: updated}</code> et ne publie que les séismes nouveaux ou modifiés.</p><pre>for q in feed["features"]:
+    if seen.get(q["id"]) != q["properties"]["updated"]:
+        producer.produce("usgs.quakes", key=q["id"], value=json.dumps(q))
+        seen[q["id"]] = q["properties"]["updated"]</pre>`)
+    + S('Ce qui casse', `<p>Le poller redémarre : sa mémoire est perdue et il republie toute la dernière heure (≈ 60 doublons). C'est acceptable parce que les consumers font un UPSERT par id : un doublon écrase la même ligne.</p>`),
+  opensky: () => S('Ce que fait le poller', `<p>Toutes les 10 s : <code>GET /api/states/all</code>, puis un message par avion, ${L('cle', 'clé')} = <code>icao24</code> (identifiant unique du transpondeur de l'avion).</p>`)
+    + S('Pourquoi cette clé', `<p>Toutes les positions d'un même avion vont dans la même ${L('partition', 'partition')}, donc elles restent dans l'ordre. Sur la carte, la trajectoire est cohérente : l'avion n'a pas l'air de reculer.</p>`)
+    + S('Volume', `<p>≈ 8 000 avions × 6 appels par minute ≈ <b>48 000 messages/min</b>. C'est le plus gros flux du système, d'où ses 6 partitions.</p>`),
+  bluesky: () => S('Ce que fait le process', `<p>Il garde la WebSocket ouverte en permanence. Chaque événement reçu est envoyé tout de suite avec <code>produce()</code>, ${L('cle', 'clé')} = <code>did</code> (identifiant de l'auteur). Il enregistre <code>time_us</code> toutes les 5 s pour pouvoir reprendre après une coupure.</p>`)
+    + S('À savoir', `<p>Même en streaming, le client Kafka n'envoie pas les messages un par un sur le réseau. Il les regroupe pendant quelques millisecondes (${L('microbatch', 'linger.ms, batch.size')}). C'est du micro-batch interne, invisible pour ton code.</p>`),
+};
+const TOPIC_INFO = {
+  'gdelt.events': () => S('Pourquoi 3 partitions', `<p>≈ 1 000 lignes toutes les 15 min, c'est très peu. 3 partitions permettent jusqu'à 3 consumers en parallèle par groupe, largement assez.</p>`)
+    + S('Pourquoi clé = pays', `<p>Tous les événements d'un pays restent dans l'ordre. Inconvénient : si une guerre éclate en Ukraine, la partition qui reçoit « UA » reçoit beaucoup plus que les autres. C'est une <b>partition chaude</b> (skew).</p>`)
+    + S('Pourquoi 7 jours de rétention', `<p>Si un consumer plante vendredi soir, il peut reprendre lundi sans perte. Au-delà de 7 jours, les messages sont supprimés même si personne ne les a lus. Voir ${L('retention', 'rétention')}.</p>`),
+  'acled.events': () => S('Pourquoi 1 partition', `<p>Quelques milliers d'événements par semaine. Une seule partition garantit un ordre total sur tout le topic.</p>`)
+    + S('cleanup.policy=compact', `<p>Kafka garde au minimum le <b>dernier message de chaque clé</b> et supprime les anciennes versions en arrière-plan. Le topic devient une table « état actuel de chaque événement ACLED ». Un nouveau consumer qui lit depuis le début obtient l'état final sans relire toutes les corrections. Voir ${L('compaction', 'compaction')}.</p>`)
+    + S('Ce qui casse', `<ul><li>Message sans clé : refusé par le broker, car il ne saurait pas quoi compacter.</li><li>Pour supprimer un événement : envoyer sa clé avec une valeur <code>null</code> (un « tombstone »).</li></ul>`),
+  'usgs.quakes': () => S('Choix', `<p>Petit volume, donc 1 partition. ${L('cle', 'Clé')} = id du séisme : les révisions d'un même séisme restent dans l'ordre (4,1 puis 4,3, jamais l'inverse). 30 jours de rétention pour pouvoir rejouer un mois.</p>`),
+  'opensky.positions': () => S('Pourquoi 6 partitions', `<p>Le plus gros volume du système. 6 partitions permettent jusqu'à 6 consumers en parallèle par groupe.</p>`)
+    + S('Pourquoi RF 2 et pas 3', `<p>Une position est utile pendant environ 10 s. Perdre quelques secondes de positions n'est pas grave, et on économise un tiers du disque sur le plus gros topic. C'est un compromis assumé.</p>`)
+    + S('Pourquoi min.insync.replicas=1', `<p>Avec RF 2 et min.insync 2, une seule panne de broker bloquerait toutes les écritures. Le prix : si le leader meurt juste après avoir accusé réception, avant que le follower ait copié, ce message est perdu. Voir ${L('isr', 'ISR')}.</p>`)
+    + S('À tester', `<p>Éteins le broker 2 : opensky continue d'accepter les écritures, mais les autres topics (min.insync 2) aussi, car il leur reste 2 copies. Éteins aussi le broker 3 : les topics en RF 3 refusent d'écrire, et certaines partitions d'opensky passent hors ligne.</p>`),
+  'bluesky.posts': () => S('Choix', `<p>6 partitions pour un volume élevé avec des pointes. ${L('cle', 'Clé')} = <code>did</code> : les posts d'un auteur restent dans l'ordre. 3 jours de rétention : de quoi rejouer un week-end si le NLP plante.</p>`),
+  'events.unified': () => S("C'est quoi", `<p>Un topic que <b>tu</b> produis : le groupe ${N('g:normalisation', 'normalisation')} lit GDELT, ACLED et USGS et réécrit tout dans un format commun :</p><pre>{"source": "gdelt", "type": "manifestation", "pays": "UA",
+ "lat": 49.98, "lon": 36.25, "date": "2026-12-01", "gravite": 2}</pre>`)
+    + S('Pourquoi un topic intermédiaire', `<p>La carte, les alertes et l'historique ne connaissent qu'un seul format. Si GDELT change son CSV, on ne corrige que la normalisation. Le pattern est classique : topic « brut » → traitement → topic « propre » (bronze → silver dans une architecture médaillon).</p>`)
+    + S('Lignage', `<p>Clique sur ce topic dans le schéma : le lignage remonte jusqu'aux 3 sources et descend jusqu'aux 3 destinations.</p>`),
+  'events.dlq': () => S("C'est quoi", `<p>Une ${L('dlq', 'Dead Letter Queue')} : les messages que la normalisation n'arrive pas à lire (ligne CSV tronquée, coordonnées absentes, JSON invalide), avec l'erreur dans les ${L('headers', 'headers')}.</p>`)
+    + S('Pourquoi', `<p>Sans DLQ, il n'y a que deux mauvais choix : planter (le groupe bloque sur ce message, et son lag monte sans fin) ou l'ignorer (perte silencieuse). Avec la DLQ, on le met de côté, on continue, et on le rejoue après correction.</p>`)
+    + S('Ici', `<p>Aucun consumer automatique : un humain regarde ces messages. Dans la simulation, 5 % des lignes GDELT y partent.</p>`),
+};
+const GROUP_INFO = {
+  'normalisation': () => S("C'est quoi", `<p>Un programme de ${L('streamproc', 'stream processing')} : c'est un consumer qui est aussi producer. Il lit 3 topics bruts et écrit dans ${N('t:events.unified', 'events.unified')}, ou dans ${N('t:events.dlq', 'events.dlq')} quand un message est illisible.</p>`)
+    + S('Regarde la répartition', `<p>c1 a 4 partitions, c2 n'en a qu'une. L'assignor par défaut (<code>RangeAssignor</code>) découpe <b>topic par topic</b> : pour les topics à 1 partition, c'est toujours le premier consumer qui la prend. <code>CooperativeStickyAssignor</code> répartit mieux. Voir ${L('rebalance', 'rebalance')}.</p>`)
+    + S('Ce qui casse', `<p>Il lit, écrit, puis enregistre son offset. S'il plante entre l'écriture et le ${L('commit', 'commit')}, il relira et réécrira le message : doublon dans events.unified. Les transactions Kafka (<code>processing.guarantee=exactly_once_v2</code> dans Kafka Streams) lient l'écriture et le commit pour l'éviter. Voir ${L('semantics', 'garanties de livraison')}.</p>`),
+  'archivage': () => S("C'est quoi", `<p>Un connecteur ${L('connect', 'Kafka Connect')} « S3 sink » avec 3 tasks (une task = un consumer). Il lit tous les topics bruts et écrit des fichiers Parquet dans le data lake :</p><pre>s3://lake/topics/gdelt.events/date=2026-12-01/part-0003.parquet</pre>`)
+    + S('Du streaming vers le batch', `<p>Il accumule les messages (<code>flush.size=10000</code> ou <code>rotate.interval.ms=600000</code>), puis écrit un fichier. Écrire un fichier par message donnerait des millions de petits fichiers, et les requêtes Spark ou DuckDB deviendraient très lentes.</p>`)
+    + S('Pourquoi Kafka Connect plutôt qu\'un script', `<p>Il suffit d'une config JSON. Les offsets, les reprises après panne et le parallélisme sont gérés pour toi.</p>`)
+    + S('À tester', `<p>Ralentis-le et regarde le ${L('lag', 'lag')} monter. Si le lag dépasse la ${L('retention', 'rétention')} (24 h pour opensky), les messages non archivés sont supprimés : la perte est définitive.</p>`),
+  'carte-live': () => S("C'est quoi", `<p>Le service qui alimente la carte. Il lit les événements normalisés et les positions d'avions, garde en mémoire la dernière position de chaque avion, et pousse les changements au navigateur en WebSocket.</p>`)
+    + S('Choix', `<p>Ici, seule la fraîcheur compte. Au premier démarrage, <code>auto.offset.reset=latest</code> : on ignore l'historique. Une position vieille de 5 minutes n'a plus de valeur.</p>`)
+    + S('À tester', `<p>Plante c1 : ses partitions ne sont plus lues, le lag monte, puis un ${L('rebalance', 'rebalance')} les redistribue à c2 et c3.</p>`),
+  'alertes': () => S('Regarde c4', `<p>4 consumers pour 3 partitions : <b>c4 est inactif</b>. Une partition n'est lue que par un seul consumer d'un même groupe, donc le 4ᵉ n'a rien à lire. Il sert de remplaçant : si c1 plante, c4 récupère sa partition au rebalance. Règle : nombre de consumers utiles ≤ nombre de partitions.</p>`)
+    + S('Ce que fait le service', `<p>Il lit events.unified et garde les événements de type manifestation situés à moins de 50 km d'une ville surveillée, puis envoie une notification.</p>`)
+    + S('Ce qui casse', `<p>En ${L('semantics', 'at-least-once')}, s'il plante après l'envoi de la notification mais avant le commit, la notification part deux fois. Solution : stocker l'id de l'événement déjà notifié et vérifier avant d'envoyer (clé d'idempotence).</p>`),
+  'historique': () => S("C'est quoi", `<p>Il écrit events.unified dans PostgreSQL + PostGIS avec un UPSERT :</p><pre>INSERT INTO events (event_id, type, geom, date, ...)
+VALUES (...)
+ON CONFLICT (event_id) DO UPDATE SET ...;</pre>`)
+    + S('Pourquoi un UPSERT', `<p>Avec l'UPSERT, un doublon écrase simplement la même ligne. C'est comme ça qu'on vit avec ${L('semantics', 'at-least-once')} : la destination est idempotente.</p>`)
+    + S('Même topic, 3 groupes', `<p>events.unified est lu par carte-live, alertes et historique. Chaque groupe a ses propres ${L('offset', 'offsets')} : un message n'est pas supprimé après lecture (contrairement à RabbitMQ), il reste, et chaque groupe avance à son rythme.</p>`),
+  'bluesky-nlp': () => S("C'est quoi", `<p>Il cherche dans les posts des mentions d'événements (« explosion », « manif », noms de villes) et les stocke en base. 6 partitions pour 3 consumers : 2 chacun.</p>`)
+    + S('Ce qui casse', `<p>Le modèle NLP met ≈ 20 ms par post. Si un lot de messages lus en un <code>poll()</code> prend plus de <code>max.poll.interval.ms</code> (5 min par défaut) à traiter, Kafka considère le consumer comme mort et lance un ${L('rebalance', 'rebalance')}. Le consumer reprend alors les mêmes messages, et la boucle recommence. Solution : réduire <code>max.poll.records</code>.</p>`),
+};
+const DST_INFO = {
+  lake: () => S("C'est quoi", `<p>Un stockage objet compatible S3 (MinIO, Garage, ou S3 lui-même) avec des fichiers Parquet rangés par date. Il sert au batch : Spark, DuckDB, entraînement de modèles.</p>`) + S('Le retour au batch', `<p>Ici, on lit « toute la journée du 30/11 » : un ensemble fini. La boucle est bouclée.</p>`),
+  pg: () => S("C'est quoi", `<p>PostgreSQL avec l'extension PostGIS, qui ajoute les types et fonctions géographiques. Elle sert aux requêtes du type « tous les événements à moins de 100 km de Kharkiv en novembre » :</p><pre>SELECT * FROM events
+WHERE ST_DWithin(geom::geography,
+                 ST_MakePoint(36.25, 49.98)::geography, 100000)
+  AND date >= '2026-11-01';</pre>`),
+  map: () => S("C'est quoi", `<p>Le navigateur affiche la carte. Il est relié en WebSocket au service carte-live. Kafka ne parle jamais directement au navigateur : il y a toujours un service entre les deux.</p>`),
+  alert: () => S("C'est quoi", `<p>Telegram, ntfy ou email. C'est un effet de bord externe : on ne peut pas l'annuler. C'est l'endroit où les doublons d'${L('semantics', 'at-least-once')} se voient le plus.</p>`),
+  monitor: () => S("C'est quoi", `<p>Il surveille le ${L('lag', 'lag')} de chaque groupe (Kafka UI, kafka-exporter + Prometheus + Grafana). C'est l'indicateur n°1 d'un pipeline Kafka : un lag qui monte sans arrêt veut dire qu'un consumer ne suit pas.</p><pre>kafka-consumer-groups.sh --bootstrap-server localhost:9092 \\
+  --describe --group archivage</pre>`),
+};
+const X_INFO = {
+  cluster: {kind:'Infrastructure', title:'Cluster Kafka', body: () => S("C'est quoi", `<p>L'ensemble des ${L('broker', 'brokers')} qui se partagent les ${L('partition', 'partitions')}. Ici 3 brokers, 7 topics, 21 partitions.</p>`)
+    + S('Comment un client trouve ses données', `<ol><li>Le client se connecte à n'importe quel broker (<code>bootstrap.servers=broker1:9092,broker2:9092</code>).</li><li>Il reçoit les métadonnées : quelle partition a son leader sur quel broker.</li><li>Il parle ensuite <b>directement</b> au leader de chaque partition. Pas de point d'entrée central.</li></ol>`)
+    + S('Les deux vues', `<p><b>Logique</b> : ce que voit ton code (topics et partitions). <b>Physique</b> : où sont réellement les copies, sur quel broker, et qui est leader. Bascule avec les boutons au-dessus du schéma.</p>`)
+    + S('Qui décide', `<p>Le ${L('kraft', 'controller')} (ici le broker ${controller || '—'}) gère les métadonnées et élit les leaders.</p>`)},
+  schema: {kind:'Infrastructure', title:'Schema Registry', body: () => S("C'est quoi", `<p>Un service à part (de Confluent, il ne fait pas partie d'Apache Kafka) qui stocke le schéma de chaque topic (Avro, Protobuf ou JSON Schema), avec ses versions.</p>`)
+    + S('Comment ça marche', `<p>Le producer enregistre son schéma et reçoit un id. Il place cet id dans les 5 premiers octets de chaque message. Le consumer lit l'id, récupère le schéma et décode le message.</p>`)
+    + S('Pourquoi', `<p>Il empêche un producer d'envoyer un format qui casserait les consumers. Avec la règle par défaut <code>BACKWARD</code>, on peut ajouter un champ optionnel, mais pas supprimer un champ dont les consumers ont besoin. C'est l'équivalent d'une migration de BDD contrôlée, appliquée aux messages.</p>`)
+    + S('Ce qui casse sans lui', `<p>GDELT renomme une colonne, le producer envoie le nouveau format, et la normalisation plante sur chaque message. Voir aussi ${L('value', 'value')}.</p>`)},
+};
+
+/* Fiches de notions */
+const C = {
+  'batch-stream': {cat:'Bases', t:'Batch vs streaming', s:'Ensemble fini ou flux sans fin.', b: () => S('La différence', `<p><b>Batch</b> : on traite un ensemble fini, déclenché par une horloge, et on sait quand c'est terminé. <b>Streaming</b> : on traite un flux infini, déclenché par chaque événement, et le programme ne s'arrête jamais.</p>`) + S('Le test', `<p>Ton programme peut-il dire « j'ai fini » ? Si oui, c'est du batch, même s'il tourne toutes les secondes.</p>`) + S('Dans ce schéma', `<p>GDELT et ACLED arrivent en batch. Bluesky arrive en streaming. Une fois dans Kafka, tout est lu comme un flux, et l'archivage repasse en batch vers le data lake.</p>`)},
+  'microbatch': {cat:'Bases', t:'Micro-batch', s:'Un flux découpé en petits lots.', b: () => S("C'est quoi", `<p>On découpe le flux en petits lots de durée fixe (par exemple 2 s), traités chacun comme un mini-batch. Spark Structured Streaming fonctionne comme ça.</p>`) + S('Dans Kafka aussi', `<p>Le producer regroupe les messages vers une même partition pendant <code>linger.ms</code>, ou jusqu'à <code>batch.size</code> octets, puis envoie une seule requête réseau. Envoyer 500 messages en une requête coûte beaucoup moins cher qu'en 500 requêtes. Le prix : quelques millisecondes de latence en plus.</p>`)},
+  'pull-push': {cat:'Bases', t:'Pull vs push', s:'Qui prend l\'initiative de la transmission.', b: () => S('Les deux modes', `<p><b>Push</b> : le serveur envoie dès qu'il a quelque chose (la WebSocket Bluesky). <b>Pull</b> : le client demande (le polling OpenSky, et le <code>poll()</code> d'un consumer Kafka).</p>`) + S('Pourquoi Kafka a choisi le pull', `<p>Chaque consumer lit à sa vitesse. Un consumer lent n'est pas submergé : son ${L('lag', 'lag')} monte, c'est tout. En push, le broker devrait gérer la vitesse de chaque client.</p><pre>while True:
+    msg = consumer.poll(1.0)   # « tu as quelque chose ? »
+    if msg is None: continue
+    traiter(msg)</pre>`)},
+  'message': {cat:'Données', t:'Message (record)', s:'L\'unité de donnée : clé, valeur, headers, timestamp.', b: () => S("C'est quoi", `<p>L'unité de donnée dans Kafka : une ${L('cle', 'clé')}, une ${L('value', 'valeur')}, des ${L('headers', 'headers')} et un ${L('timestamp', 'timestamp')}. Une fois écrit, il reçoit un ${L('offset', 'offset')} et ne change plus jamais.</p>`) + S('Limite', `<p>Taille maximale par défaut ≈ 1 Mo (<code>message.max.bytes</code>). C'est pour ça qu'on découpe la réponse OpenSky en un message par avion.</p>`)},
+  'topic': {cat:'Données', t:'Topic', s:'Le nom d\'une catégorie de messages.', b: () => S("C'est quoi", `<p>Un nom logique pour une catégorie de messages : <code>gdelt.events</code>. Physiquement, il est découpé en ${L('partition', 'partitions')}, et ce sont elles qui sont stockées sur les brokers.</p>`) + S('Création', `<pre>kafka-topics.sh --bootstrap-server localhost:9092 --create \\
+  --topic gdelt.events --partitions 3 --replication-factor 3 \\
+  --config retention.ms=604800000 --config min.insync.replicas=2</pre>`) + S('Combien de topics', `<p>En général un topic par source, ou par type d'événement, plus des topics produits par tes traitements (events.unified, events.dlq).</p>`)},
+  'partition': {cat:'Données', t:'Partition', s:'Un journal append-only, l\'unité de parallélisme.', b: () => S("C'est quoi", `<p>Un journal (log) <b>append-only</b> : on ajoute à la fin, on ne modifie jamais. Sur le disque du broker, c'est un dossier comme <code>gdelt.events-0/</code> qui contient des fichiers <code>00000000000000000000.log</code>.</p>`) + S('Ordre', `<p>L'ordre est garanti <b>à l'intérieur</b> d'une partition, jamais entre deux partitions.</p>`) + S('Pourquoi découper', `<p>Une partition est écrite par un seul leader et lue par un seul consumer par groupe. Plus de partitions = plus de parallélisme.</p>`) + S('Ce qui casse', `<p>On peut ajouter des partitions mais jamais en retirer. En ajouter change le résultat de <code>hash(clé) % n</code> : la clé « UA » ne tombe plus dans la même partition, et l'ordre est cassé pendant la transition. Il vaut mieux bien choisir dès le départ.</p>`)},
+  'cle': {cat:'Données', t:'Clé et partitionnement', s:'Même clé, même partition, ordre garanti.', b: () => S('La règle', `<pre>partition = murmur2(clé) % nombre_de_partitions</pre><p>Même clé → même partition → ordre garanti pour cette clé. Sans clé, le producer remplit une partition puis passe à la suivante (sticky partitioner) : répartition équilibrée, mais aucun ordre.</p>`) + S('Ce qui casse', `<ul><li>Clé trop peu variée (clé = type d'événement, 3 valeurs pour 12 partitions) : 9 partitions restent vides.</li><li>Une clé dominante (« UA » pendant une guerre) : partition chaude, son consumer est surchargé pendant que les autres attendent.</li></ul>`)},
+  'offset': {cat:'Données', t:'Offset', s:'Le numéro d\'un message dans sa partition.', b: () => S("C'est quoi", `<p>Le numéro d'un message dans sa partition : 0, 1, 2… Il ne change jamais. Chaque partition a sa propre numérotation : l'offset 42 de P0 et l'offset 42 de P1 sont deux messages différents.</p>`) + S('Deux positions à connaître', `<ul><li><b>log-end offset</b> : le prochain numéro qui sera écrit (le grand nombre sur les puces du schéma).</li><li><b>offset commité</b> d'un groupe : jusqu'où ce groupe a traité.</li></ul><p>${L('lag', 'Lag')} = log-end − commité. Clique sur une puce de partition : tu vois l'offset de chaque groupe.</p>`)},
+  'value': {cat:'Données', t:'Valeur et sérialisation', s:'Des octets que Kafka ne lit pas.', b: () => S("C'est quoi", `<p>Le contenu du message : des octets. Kafka ne regarde jamais dedans. Le producer <b>sérialise</b> son objet en octets (<code>json.dumps(row).encode()</code>), le consumer le désérialise.</p>`) + S('Ce qui casse', `<p>Producer et consumer doivent être d'accord sur le format. Si l'un change sans prévenir, l'autre plante. C'est le rôle du ${N('x:schema', 'Schema Registry')}.</p>`)},
+  'headers': {cat:'Données', t:'Headers', s:'Métadonnées hors de la valeur.', b: () => S("C'est quoi", `<p>Des paires clé/valeur attachées au message, en dehors de la valeur : source, fichier d'origine, id de trace, message d'erreur pour la DLQ. Comme les headers HTTP : on peut router ou tracer sans désérialiser le corps.</p>`)},
+  'timestamp': {cat:'Données', t:'Timestamp', s:'Heure d\'envoi, pas heure de l\'événement.', b: () => S("C'est quoi", `<p>Par défaut, c'est l'heure d'envoi par le producer (<code>CreateTime</code>). On peut aussi utiliser l'heure d'écriture sur le broker (<code>LogAppendTime</code>).</p>`) + S('Le piège', `<p>Ce n'est pas l'heure de l'événement réel, qui est dans la valeur (la date de la manifestation). Pour GDELT, les deux peuvent différer de plusieurs heures, voire de plusieurs jours. Voir ${L('streamproc', 'stream processing')} et les watermarks.</p>`)},
+  'broker': {cat:'Cluster', t:'Broker', s:'Un serveur Kafka.', b: () => S("C'est quoi", `<p>Un serveur Kafka : un process Java qui écoute sur le port 9092, stocke des partitions sur son disque et répond aux producers et aux consumers. Un broker ne contient pas des topics entiers, mais des <b>répliques de partitions</b>.</p>`) + S('Combien', `<p>3 au minimum en production, pour survivre à une panne. Dans ton labo sur le VPS, un seul suffit pour apprendre (avec un <code>mem_limit</code>).</p>`)},
+  'replication': {cat:'Cluster', t:'Réplication, leader, follower', s:'Chaque partition copiée sur plusieurs brokers.', b: () => S("C'est quoi", `<p>Chaque partition est copiée sur RF brokers (<b>replication factor</b>). Une copie est le <b>leader</b> : elle reçoit les écritures et, par défaut, les lectures. Les autres sont des <b>followers</b> : elles copient le leader en continu.</p>`) + S('Quand le leader meurt', `<p>Le ${L('kraft', 'controller')} choisit un follower à jour (dans l'${L('isr', 'ISR')}) comme nouveau leader. Les clients reçoivent la nouvelle carte et se reconnectent. Teste avec « Éteindre broker 2 ».</p>`) + S('Coût', `<p>RF 3 = 3 fois le disque et le trafic réseau. C'est pour ça qu'opensky.positions est en RF 2.</p>`)},
+  'isr': {cat:'Cluster', t:'ISR et min.insync.replicas', s:'Les copies à jour et le minimum pour écrire.', b: () => S('ISR', `<p><b>In-Sync Replicas</b> : la liste des répliques à jour, celles qui ont copié le leader récemment (moins de <code>replica.lag.time.max.ms</code> = 30 s).</p>`) + S('min.insync.replicas', `<p>Le nombre minimum de répliques dans l'ISR pour accepter une écriture avec ${L('acks', 'acks=all')}. Avec RF 3 et min.insync 2, on écrit tant que 2 copies existent. S'il n'en reste qu'une, Kafka refuse (<code>NOT_ENOUGH_REPLICAS</code>) plutôt que d'écrire sur une seule copie. La lecture reste possible.</p>`) + S('À tester', `<p>Éteins le broker 2 puis le broker 3, et regarde le journal du cluster et les producers.</p>`)},
+  'acks': {cat:'Producer', t:'acks', s:'Quand un message est-il considéré comme écrit ?', b: () => S('Les 3 valeurs', `<ul><li><code>acks=0</code> : le producer n'attend rien. Rapide, mais il peut perdre des messages sans le savoir.</li><li><code>acks=1</code> : le leader l'a écrit. Perdu si le leader meurt avant que la copie soit faite.</li><li><code>acks=all</code> (défaut depuis Kafka 3.0) : toutes les répliques de l'ISR l'ont. Un peu plus lent, le plus sûr.</li></ul>`) + S('Lien HTTP', `<p>C'est le moment où le serveur te répond <code>201 Created</code> : avant ou après avoir sauvegardé la donnée en plusieurs exemplaires.</p>`)},
+  'idempotence': {cat:'Producer', t:'Producer idempotent', s:'Les réessais ne créent pas de doublons.', b: () => S('Le problème', `<p>Le producer réessaie quand il ne reçoit pas d'accusé de réception. Si le message était bien écrit et que seule la réponse s'est perdue, le réessai crée un doublon.</p>`) + S('La solution', `<p><code>enable.idempotence=true</code> (défaut depuis Kafka 3.0) : chaque message porte un id de producer et un numéro de séquence, et le broker rejette ce qu'il a déjà. C'est le même principe qu'une clé d'idempotence sur un <code>POST</code> de paiement.</p>`) + S('Limite', `<p>Ça ne protège que des réessais réseau. Si ton script plante et renvoie tout un fichier, ce sont de nouveaux messages pour Kafka.</p>`)},
+  'group': {cat:'Consumer', t:'Consumer group', s:'Des consumers qui se partagent le travail.', b: () => S("C'est quoi", `<p>Un ensemble de consumers qui ont le même <code>group.id</code> et se partagent un ou plusieurs topics.</p>`) + S('Les règles', `<ul><li>Chaque partition est lue par <b>un seul</b> consumer du groupe.</li><li>Deux groupes différents lisent les mêmes messages, chacun avec ses ${L('offset', 'offsets')}.</li><li>Plus de consumers que de partitions : les consumers en trop sont inactifs (voir ${N('g:alertes', 'alertes')}).</li></ul>`) + S('En pratique', `<p>Un groupe = une application avec un besoin : archiver, afficher, alerter. Pour lire plus vite, on lance plus d'instances avec le même group.id.</p>`)},
+  'commit': {cat:'Consumer', t:'Commit d\'offset', s:'« J\'ai traité jusqu\'ici. »', b: () => S("C'est quoi", `<p>Le consumer enregistre dans Kafka « j'ai traité jusqu'à l'offset N » pour chaque partition. C'est stocké dans un topic interne, <code>__consumer_offsets</code>. Au redémarrage, il reprend à N.</p>`) + S('Auto ou manuel', `<p>L'auto-commit (défaut, toutes les 5 s) est simple, mais il peut commiter un message pas encore traité (perte si plantage) ou retraiter un message déjà traité (doublon). Commiter à la main après le traitement donne ${L('semantics', 'at-least-once')} :</p><pre>msg = consumer.poll(1.0)
+traiter(msg)                                  # ex : INSERT en base
+consumer.commit(message=msg, asynchronous=False)  # seulement après</pre>`)},
+  'rebalance': {cat:'Consumer', t:'Rebalance', s:'Redistribuer les partitions d\'un groupe.', b: () => S('Quand', `<p>Quand un consumer arrive, part, ou est déclaré mort : pas de heartbeat pendant <code>session.timeout.ms</code> (45 s), ou pas de <code>poll()</code> pendant <code>max.poll.interval.ms</code> (5 min).</p>`) + S('Ce qui se passe', `<p>Avec l'ancien protocole « eager », <b>tout le groupe</b> arrête de lire le temps de redistribuer. Le mode coopératif (<code>CooperativeStickyAssignor</code>) ne déplace que les partitions concernées. Kafka 4 apporte un nouveau protocole (KIP-848) où le broker calcule lui-même l'assignation, avec des rebalances plus légers.</p>`) + S('À tester', `<p>Plante carte-live c1 et regarde le journal.</p>`)},
+  'lag': {cat:'Consumer', t:'Lag', s:'Le retard d\'un groupe, en messages.', b: () => S("C'est quoi", `<p>Le nombre de messages écrits mais pas encore traités par un groupe : log-end offset − offset commité, additionné sur toutes les partitions.</p>`) + S('Comment le lire', `<ul><li>Lag faible et stable : tout va bien.</li><li>Lag qui monte sans arrêt : le consumer est trop lent. On ajoute des consumers (jusqu'au nombre de partitions) ou on accélère le traitement.</li><li>Lag supérieur à la ${L('retention', 'rétention')} : Kafka supprime des messages qui n'ont jamais été lus.</li></ul>`) + S('Commande', `<pre>kafka-consumer-groups.sh --bootstrap-server localhost:9092 \\
+  --describe --group archivage</pre>`)},
+  'retention': {cat:'Stockage', t:'Rétention', s:'Kafka ne supprime pas à la lecture.', b: () => S('La règle', `<p>Kafka ne supprime pas un message quand il est lu. Il le supprime quand il est trop vieux (<code>retention.ms</code>, 7 jours par défaut) ou quand la partition dépasse une taille (<code>retention.bytes</code>, désactivé par défaut).</p>`) + S('Conséquence', `<p>On peut relire le passé : réinitialiser les offsets d'un groupe et rejouer 3 jours.</p><pre>kafka-consumer-groups.sh --bootstrap-server localhost:9092 \\
+  --group historique --topic events.unified \\
+  --reset-offsets --to-datetime 2026-11-28T00:00:00.000 --execute</pre><p>C'est la grande différence avec une file RabbitMQ classique, qui supprime le message une fois acquitté.</p>`)},
+  'compaction': {cat:'Stockage', t:'Compaction', s:'Garder la dernière valeur de chaque clé.', b: () => S("C'est quoi", `<p>Avec <code>cleanup.policy=compact</code>, Kafka garde au minimum le dernier message de chaque ${L('cle', 'clé')} et supprime les anciennes versions en arrière-plan. Le topic se comporte comme une table « état actuel ».</p>`) + S('Exemple', `<pre>offset 10  key=UKR123  {"morts": 3}
+offset 57  key=UKR123  {"morts": 5}   ← seul gardé après compaction
+offset 80  key=UKR999  null          ← tombstone : supprime UKR999</pre>`) + S('Usages', `<p>Corrections ACLED, profils utilisateurs, configuration. C'est aussi comme ça que fonctionne <code>__consumer_offsets</code> (clé = groupe + topic + partition).</p>`)},
+  'semantics': {cat:'Garanties', t:'Garanties de livraison', s:'At-most-once, at-least-once, exactly-once.', b: () => S('Les trois', `<ul><li><b>At-most-once</b> : commit avant le traitement. En cas de plantage, le message est perdu, mais jamais en double.</li><li><b>At-least-once</b> : traitement puis commit. En cas de plantage, le message est retraité : doublon possible, jamais de perte. C'est le choix par défaut en pratique.</li><li><b>Exactly-once</b> : les transactions Kafka rendent l'écriture et le commit atomiques, mais seulement de Kafka vers Kafka.</li></ul>`) + S('En vrai', `<p>Dès qu'on écrit ailleurs (Postgres, notification), on revient à at-least-once, avec une destination idempotente (UPSERT, clé d'idempotence).</p>`)},
+  'dlq': {cat:'Garanties', t:'Dead Letter Queue', s:'Mettre de côté les messages illisibles.', b: () => S("C'est quoi", `<p>Un topic où l'on envoie les messages qu'on n'arrive pas à traiter, avec l'erreur en ${L('headers', 'headers')}. Ici : ${N('t:events.dlq', 'events.dlq')}.</p>`) + S('Pourquoi', `<p>Un message illisible qui fait planter le consumer à chaque fois s'appelle un « poison pill » : le groupe bloque dessus, le consumer redémarre, relit le même offset, plante encore. La DLQ casse cette boucle.</p>`)},
+  'connect': {cat:'Écosystème', t:'Kafka Connect', s:'Brancher des systèmes sans écrire de code.', b: () => S("C'est quoi", `<p>Un framework livré avec Kafka. Les <b>source connectors</b> font entrer des données (Debezium lit le journal de PostgreSQL), les <b>sink connectors</b> les font sortir (vers S3, Elasticsearch, JDBC). On envoie une config JSON à son API REST :</p><pre>{ "name": "archivage",
+  "config": {
+    "connector.class": "io.confluent.connect.s3.S3SinkConnector",
+    "topics": "gdelt.events,acled.events,usgs.quakes,opensky.positions,bluesky.posts",
+    "tasks.max": "3",
+    "storage.class": "io.confluent.connect.s3.storage.S3Storage",
+    "format.class": "io.confluent.connect.s3.format.parquet.ParquetFormat",
+    "flush.size": "10000",
+    "s3.bucket.name": "lake" } }</pre>`) + S('Ce qui casse', `<p>Le format Parquet exige des messages avec schéma (Avro + ${N('x:schema', 'Schema Registry')}). Avec du JSON brut sans schéma, le connecteur échoue.</p>`)},
+  'streamproc': {cat:'Écosystème', t:'Stream processing', s:'Lire, transformer, réécrire en continu.', b: () => S("C'est quoi", `<p>Un programme qui lit un topic, transforme les messages et écrit dans un autre topic, en continu : filtrer, transformer, enrichir (jointure avec une table), agréger sur une fenêtre de temps (« nombre de manifestations par pays sur 1 h glissante »).</p>`) + S('Outils', `<p>Kafka Streams (bibliothèque Java), Apache Flink (cluster dédié), ksqlDB (SQL), Quix Streams (Python).</p>`) + S('La difficulté propre au streaming', `<p>L'heure de l'événement n'est pas l'heure d'arrivée. Un article GDELT sur un événement d'hier arrive aujourd'hui : dans quelle fenêtre le compter ? On utilise un <b>watermark</b>, un seuil du type « je considère que tous les événements d'avant 14h00 sont arrivés ». Ce qui arrive après est ignoré, ou corrige le résultat.</p>`)},
+  'kraft': {cat:'Cluster', t:'Controller et KRaft', s:'Le broker qui gère les métadonnées.', b: () => S("C'est quoi", `<p>Le controller gère les métadonnées du cluster : la liste des topics, quel broker est leader de quelle partition, qui est dans l'ISR. Quand un broker meurt, c'est lui qui désigne les nouveaux leaders.</p>`) + S('KRaft', `<p>Avant Kafka 4.0, ce rôle reposait sur un système externe, ZooKeeper. Depuis, Kafka utilise KRaft (Kafka + Raft) : les controllers votent entre eux pour élire le controller actif. En production, on en met 3 dédiés (un nombre impair, pour qu'une majorité soit toujours possible).</p>`) + S('À tester', `<p>Ici, le broker 1 est aussi controller. Éteins le broker 2, puis rallume-le : le journal montre les élections de leaders.</p>`)},
+  'ia': {cat:'IA', t:'Où brancher de l\'IA', s:'Enrichir, regrouper, détecter, résumer : à chaque étape son type de modèle.', b: () =>
+    S('La règle qui décide de l\'emplacement', `<p><b>Coût par message × nombre de messages.</b> Un modèle léger (classifieur, extraction d'entités) peut traiter <b>chaque message</b>, en streaming. Un LLM est lent et coûteux : l'appeler sur chaque post du firehose Bluesky coûterait une fortune. On le réserve aux <b>regroupements</b>, en batch ou en micro-batch.</p>`)
+    + S('Le pipeline étendu', `<pre>sources → topics bruts → normalisation ─► events.unified
+                                              │
+                         ① enrichissement IA ◄┘   (par message, modèle léger)
+                                │
+                          events.enriched
+                         ┌──────┼───────────────┐
+                ② regroupement   ③ signaux faibles   (fenêtres de temps, streaming)
+                  par histoire       │
+                         │      alerts.anomalies
+                    stories          │
+                         └──────┬────┘
+                 ④ LLM : contradictions, résumés      (batch, ex. chaque matin)
+                                │
+                        ton journal de veille</pre>`)
+    + S('Les 4 emplacements', `<div class="tscroll"><table><thead><tr><th>#</th><th>Où</th><th>Ce que fait l'IA</th><th>Type de modèle</th><th>Mode</th></tr></thead><tbody>
+<tr><td>①</td><td>Juste après la normalisation</td><td>Langue, traduction, extraction d'entités (personnes, lieux, organisations), thème</td><td>Petits modèles spécialisés</td><td>Streaming, par message</td></tr>
+<tr><td>②</td><td>Sur events.enriched</td><td>Regrouper les messages qui parlent du même fait (GDELT + ACLED + posts Bluesky) via des ${L('embeddings', 'embeddings')}</td><td>Modèle d'embeddings</td><td>Streaming avec état</td></tr>
+<tr><td>③</td><td>Sur events.enriched</td><td>Compter les événements par pays et par thème sur une fenêtre, comparer à la normale, alerter si ça s'écarte fortement</td><td>Statistiques, pas forcément de l'IA</td><td>Streaming, fenêtres</td></tr>
+<tr><td>④</td><td>Sur les regroupements stabilisés</td><td>Repérer les contradictions entre sources, résumer, rédiger le journal</td><td>LLM</td><td>Batch quotidien</td></tr>
+</tbody></table></div>`)
+    + S('Un consumer IA, concrètement', `<p>C'est un consumer comme les autres : un script Python dans un consumer group, qui appelle un modèle (local, ou une API) dans sa boucle <code>poll()</code>, puis écrit le résultat dans un nouveau topic.</p><pre>msg = consumer.poll(1.0)
+event = json.loads(msg.value())
+if not deja_traite(event["event_id"]):          # cache : ne pas repayer le modèle
+    event["entites"] = modele.extraire(event["texte"])
+    producer.produce("events.enriched", key=msg.key(), value=json.dumps(event))
+consumer.commit(message=msg, asynchronous=False)</pre><p>Le cache par <code>event_id</code> compte double ici : en ${L('semantics', 'at-least-once')}, un message peut être relu après un plantage, et chaque appel au modèle coûte du temps ou de l'argent.</p>`)
+    + S('L\'atout propre à Kafka : rejouer', `<p>Les sorties de l'IA vont dans de <b>nouveaux topics</b>, et les topics bruts sont conservés (${L('retention', 'rétention')}). Quand tu changes de modèle, tu <b>rejoues</b> l'historique : avec un meilleur modèle en juin, tu relis 30 jours d'events.unified et tu recalcules tout.</p>`)
+    + S('Anticiper des événements : honnêtement', `<ul><li><b>Détecter des signaux faibles</b> est réaliste : un pic anormal de manifestations dans une région, un vocabulaire qui change sur Bluesky. C'est l'étape ③.</li><li><b>Prédire des événements majeurs</b> est un sujet de recherche à part entière. Des équipes spécialisées y travaillent (ViEWS à l'université d'Uppsala, le système CAST d'ACLED), avec des résultats limités.</li></ul><p>Vise d'abord un système qui <b>te signale</b> ce qui sort de l'ordinaire, et garde l'interprétation pour toi.</p>`)},
+  'embeddings': {cat:'IA', t:'Embeddings et regroupement', s:'Des vecteurs qui représentent le sens d\'un texte.', b: () =>
+    S("C'est quoi", `<p>Un <b>embedding</b> est une liste de nombres (par exemple 384) qu'un modèle calcule à partir d'un texte. Le modèle est entraîné pour que deux textes <b>de sens proche</b> donnent des listes proches, même avec des mots différents, ou dans deux langues différentes.</p><pre>from sentence_transformers import SentenceTransformer
+model = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2")   # 384 dimensions
+
+a = model.encode("Manifestation contre la mobilisation à Kharkiv")
+b = model.encode("Protesters gathered in Kharkiv against the draft")
+c = model.encode("Séisme de magnitude 5 au large du Japon")
+# similarité cosinus : a–b ≈ élevée, a–c ≈ faible</pre><p>La <b>similarité cosinus</b> mesure si deux vecteurs pointent dans la même direction : proche de 1 = même sens, proche de 0 = rien à voir.</p>`)
+    + S("L'ordre des étapes", `<p>On ne sait pas <b>d'abord</b> que deux messages parlent du même fait pour les vectoriser <b>ensuite</b>. C'est l'inverse : on vectorise <b>chaque</b> message dès son arrivée, et c'est la proximité des vecteurs qui révèle qu'ils parlent du même fait.</p><ol><li>Un message arrive : on calcule son embedding.</li><li>On cherche les messages récents les plus proches dans la base vectorielle.</li><li>Si la similarité dépasse un seuil (par exemple 0,85) <b>et</b> que la date et le lieu sont compatibles (± 2 jours, moins de 50 km) : on le rattache à cette <b>histoire</b> (story).</li><li>Sinon : il ouvre une nouvelle histoire.</li></ol><p>Les contraintes de date et de lieu évitent de fusionner « manifestation à Kharkiv » de 2026 et une autre de 2022.</p>`)
+    + S('Où on les stocke', `<p>Dans une <b>base vectorielle</b>, qui sait chercher « les N vecteurs les plus proches de celui-ci ». Tu as déjà PostgreSQL dans le schéma : l'extension <code>pgvector</code> lui ajoute cette capacité.</p><pre>CREATE EXTENSION vector;
+CREATE TABLE items (
+  event_id  text PRIMARY KEY,
+  story_id  int,
+  texte     text,
+  date      date,
+  embedding vector(384)
+);
+
+-- les 5 messages récents les plus proches ( &lt;=&gt; = distance cosinus )
+SELECT event_id, story_id, 1 - (embedding &lt;=&gt; :v) AS similarite
+FROM items
+WHERE date &gt;= :d - 2
+ORDER BY embedding &lt;=&gt; :v
+LIMIT 5;</pre><p>Alternatives dédiées : Qdrant, Weaviate, Milvus.</p>`)
+    + S('Et le RAG ?', `<p>Ton intuition est juste. Le <b>RAG</b> (Retrieval-Augmented Generation) utilise exactement la même base :</p><ol><li>Tu poses une question : « que se passe-t-il autour de Kharkiv cette semaine ? »</li><li>On calcule l'embedding de la question.</li><li>On récupère les messages les plus proches dans pgvector.</li><li>On les donne au LLM, qui répond <b>à partir de ces sources</b>, et peut les citer.</li></ol><p>Le regroupement par histoire et le RAG partagent donc la même infrastructure : un modèle d'embeddings et une table vectorielle. Une fois l'étape ② en place, le RAG ne demande que la partie « question → recherche → LLM ».</p>`)
+    + S('Ce qui casse', `<ul><li><b>GDELT n'a pas de texte</b> : ce sont des lignes codées. Il faut fabriquer une phrase à partir des champs (acteurs, code CAMEO, lieu), ou récupérer l'article via <code>SOURCEURL</code>. ACLED a un champ <code>notes</code> qui décrit l'événement en texte.</li><li><b>Changer de modèle</b> rend tous les anciens vecteurs incomparables avec les nouveaux. Il faut tout recalculer, ce que permet le rejeu des topics Kafka.</li><li><b>Le seuil</b> se règle à la main : trop bas, tout fusionne ; trop haut, rien ne fusionne.</li></ul>`)},
+};
+
+/* ---------------- Fiches générées (live) ---------------- */
+function partitionBody(tid, p) {
+  const t = T[tid], P = t.P[p];
+  const state = !P.leader ? '<span class="bad">hors ligne</span>' : P.isr.size < t.minIsr ? '<span class="bad">lecture seule : écritures refusées</span>' : P.isr.size < t.rf ? '<span class="warn">sous-répliquée</span>' : '<span class="ok">saine</span>';
+  const readers = GROUPS.filter(g => g.topics.includes(tid));
+  const rows = readers.map(g => {
+    const m = g.members.find(m => m.alive && m.assigned.some(a => a[0] === tid && a[1] === p));
+    const off = g.off[tid + '#' + p], lag = P.end - off;
+    return `<tr><td class="mono">${g.id}</td><td class="mono">${m ? m.id : '<span class="bad">personne</span>'}</td><td class="mono">${fmt(off)}</td><td class="mono ${lag > 400 ? 'bad' : lag > 40 ? 'warn' : ''}">${fmt(lag)}</td></tr>`;
+  }).join('');
+  return S('État', `<dl class="kv"><dt>Leader</dt><dd>${P.leader ? 'broker ' + P.leader : '—'}</dd><dt>Répliques</dt><dd>${P.replicas.map(b => 'b' + b + (B(b).up ? '' : ' (éteint)')).join(', ')}</dd><dt>ISR</dt><dd>${[...P.isr].map(b => 'b' + b).join(', ') || '∅'} (min ${t.minIsr})</dd><dt>log-end offset</dt><dd>${fmt(P.end)}</dd><dt>Statut</dt><dd>${state}</dd><dt>Sur disque</dt><dd>/var/lib/kafka/data/${tid}-${p}/</dd></dl>`)
+    + (rows ? S('Qui la lit, et où en est chaque groupe', `<table><thead><tr><th>Groupe</th><th>Consumer</th><th>Offset commité</th><th>Lag</th></tr></thead><tbody>${rows}</tbody></table><p class="muted" style="font-size:13px">Même partition, plusieurs groupes : chacun a son propre ${L('offset', 'offset')}. Le message reste dans la partition après lecture.</p>`) : S('Qui la lit', `<p>Aucun groupe automatique. ${tid === 'events.dlq' ? 'Les messages attendent qu\'un humain les examine.' : ''}</p>`))
+    + S('Pour comprendre', `<p>Une ${L('partition', 'partition')} est un journal append-only. Le producer y écrit les messages dont <code>hash(${L('cle', 'clé')}) % ${t.parts} = ${p}</code>. L'ordre est garanti ici, et seulement ici.</p>`);
+}
+function openPartition(tid, p) {
+  current = {kind: 'Partition', title: `${tid} · P${p}`, color: T[tid].color, body: () => partitionBody(tid, p), live: true};
+  renderModal(); show();
+}
+function openBroker(id) {
+  current = {kind: 'Broker', title: `Broker ${id}`, color: null, live: true, body: () => {
+    const b = B(id); let lead = [], fol = [];
+    TOPICS.forEach(t => t.P.forEach(P => { if (!P.replicas.includes(id)) return; (P.leader === id ? lead : fol).push(`${t.short}-${P.p}`); }));
+    return S('État', `<dl class="kv"><dt>Statut</dt><dd>${b.up ? '<span class="ok">en ligne</span>' : '<span class="bad">éteint</span>'}</dd><dt>Rôle</dt><dd>${controller === id ? 'broker + controller actif' : 'broker'}</dd><dt>Leader de</dt><dd>${lead.length} partitions : ${lead.join(' ') || '—'}</dd><dt>Follower de</dt><dd>${fol.length} partitions</dd></dl><div class="acts"><button class="btn ${b.up ? '' : 'primary'}" data-act="broker:${id}">${b.up ? 'Éteindre ce broker' : 'Rallumer ce broker'}</button></div>`)
+      + C.broker.b() + S('Ce qui se passe quand il s\'éteint', `<p>Ses répliques sortent de l'${L('isr', 'ISR')}. Pour chaque partition dont il était leader, le ${L('kraft', 'controller')} choisit un follower à jour. À son retour, il recopie ce qu'il a manqué, réintègre l'ISR, puis reprend son rôle de leader préféré.</p>`);
+  }};
+  renderModal(); show();
+}
+function openConsumer(gid, cid) {
+  current = {kind: 'Consumer · groupe ' + gid, title: cid, color: null, live: true, body: () => {
+    const g = G[gid], m = g.members.find(x => x.id === cid);
+    const st = !m.alive ? '<span class="bad">planté</span>' : g.state === 'rebalance' ? 'en rebalance' : m.assigned.length ? '<span class="ok">lit ses partitions</span>' : '<span class="warn">inactif</span>';
+    return S('État', `<dl class="kv"><dt>Groupe</dt><dd>${gid}</dd><dt>Statut</dt><dd>${st}</dd><dt>Partitions</dt><dd>${m.assigned.map(([t, p]) => `${t} P${p}`).join(', ') || '—'}</dd></dl><div class="acts"><button class="btn ${m.alive ? '' : 'primary'}" data-act="crash:${gid}:${cid}">${m.alive ? 'Faire planter ce consumer' : 'Redémarrer ce consumer'}</button></div>`)
+      + S("C'est quoi", `<p>Un process (une instance de ton service) qui fait une boucle <code>poll()</code> → traitement → ${L('commit', 'commit')}. En parallèle, il envoie un heartbeat au broker coordinateur du groupe pour dire « je suis vivant ».</p><pre>consumer = Consumer({"bootstrap.servers": "localhost:9092",
+                     "group.id": "${gid}",
+                     "enable.auto.commit": False})
+consumer.subscribe([${g.topics.map(t => `"${t}"`).join(', ')}])</pre>`)
+      + (!m.assigned.length && m.alive ? S('Pourquoi il est inactif', `<p>Il y a plus de consumers que de partitions dans ce groupe. Il attend : au prochain ${L('rebalance', 'rebalance')} (si un autre consumer plante), il récupérera une partition.</p>`) : '');
+  }};
+  renderModal(); show();
+}
+function openNode(id) {
+  const [k, x] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)];
+  if (k === 'src') { const s = SRC[x]; current = {kind: 'Source · ' + s.modeLabel, title: s.name, color: s.color, body: SRC_INFO[x]}; }
+  else if (k === 'prod') { const s = SRC[x]; current = {kind: 'Producer · ' + s.prodKind, title: s.prod, color: s.color, live: true, body: () => S('En direct', `<dl class="kv"><dt>Envoyés</dt><dd>${fmt(s.sent)}</dd><dt>Refusés</dt><dd class="${s.err ? 'bad' : ''}">${fmt(s.err)}</dd><dt>Vers</dt><dd>${N('t:' + s.topic, s.topic)}</dd></dl>`) + S("C'est quoi un producer", `<p>Le programme qui écrit des ${L('message', 'messages')} dans Kafka. Il choisit le topic et la ${L('cle', 'clé')}, et le client Kafka choisit la partition.</p>`) + PROD_INFO[x]()}; }
+  else if (k === 't') { const t = T[x]; current = {kind: 'Topic', title: x, color: t.color, live: true, body: () => S('Configuration', `<dl class="kv"><dt>Partitions</dt><dd>${t.parts}</dd><dt>Replication factor</dt><dd>${t.rf}</dd><dt>min.insync.replicas</dt><dd>${t.minIsr}</dd><dt>Clé</dt><dd>${t.key}</dd><dt>Rétention</dt><dd>${t.retention}</dd><dt>cleanup.policy</dt><dd>${t.cleanup}</dd></dl><div class="acts">${t.P.map(P => `<button class="btn" data-act="part:${x}:${P.p}">P${P.p} · ${fmt(P.end)}</button>`).join('')}</div>`) + TOPIC_INFO[x]()}; }
+  else if (k === 'g') { const g = G[x]; current = {kind: 'Consumer group · ' + g.kind, title: x, color: null, live: true, body: () => S('En direct', `<dl class="kv"><dt>Lit</dt><dd>${g.topics.map(t => N('t:' + t, t)).join(', ')}</dd>${g.out.length ? `<dt>Écrit</dt><dd>${g.out.map(t => N('t:' + t, t)).join(', ')}</dd>` : ''}<dt>Lag total</dt><dd>${fmt(g.lag || 0)}</dd><dt>Messages traités</dt><dd>${fmt(g.consumed)}</dd><dt>Consumers</dt><dd>${g.members.map(m => `${m.id} : ${!m.alive ? 'planté' : m.assigned.length ? m.assigned.map(a => T[a[0]].short + a[1]).join(' ') : 'inactif'}`).join(' · ')}</dd></dl><div class="acts"><button class="btn ${g.slow ? 'primary' : ''}" data-act="slow:${x}">${g.slow ? 'Rétablir la vitesse' : 'Ralentir ce groupe'}</button>${g.members.map(m => `<button class="btn ${m.alive ? '' : 'primary'}" data-act="crash:${x}:${m.id}">${m.alive ? 'Planter' : 'Redémarrer'} ${m.id}</button>`).join('')}</div>`) + GROUP_INFO[x]()}; }
+  else if (k === 'd') { const d = DSTS.find(d => d.id === x); current = {kind: 'Destination', title: d.name, color: null, body: DST_INFO[x]}; }
+  else if (k === 'x') { const i = X_INFO[x]; current = {kind: i.kind, title: i.title, color: null, body: i.body}; }
+  renderModal(); show();
+}
+function openConcept(id) {
+  const c = C[id]; if (!c) return;
+  current = {kind: 'Notion · ' + c.cat, title: c.t, color: null, body: c.b};
+  renderModal(); show();
+}
+
+/* ---------------- Modale ---------------- */
+const dlg = $('#dlg');
+let current = null;
+function renderModal() {
+  if (!current) return;
+  const body = $('#dbody'), st = body.scrollTop;
+  $('#dkind').textContent = current.kind;
+  $('#dtitle').innerHTML = (current.color ? `<i class="dot" style="--tc:var(--c-${current.color})"></i>` : '') + current.title;
+  body.innerHTML = current.body();
+  body.scrollTop = st;
+}
+function show() { if (!dlg.open) { try { dlg.showModal(); } catch (e) { dlg.setAttribute('open', ''); } } $('#dbody').scrollTop = 0; }
+function hide() { try { dlg.close(); } catch (e) { dlg.removeAttribute('open'); } current = null; }
+$('#dclose').addEventListener('click', hide);
+dlg.addEventListener('close', () => { current = null; });
+dlg.addEventListener('click', e => {
+  if (e.target === dlg) return hide();
+  const c = e.target.closest('[data-concept]'); if (c) return openConcept(c.dataset.concept);
+  const a = e.target.closest('[data-act]'); if (a) return act(a.dataset.act);
+  const n = e.target.closest('[data-node]'); if (n) { const id = n.dataset.node; if (inGraph(id)) { selected = id; applyLineage(); } return openNode(id); }
+});
+
+/* ---------------- Interactions du schéma ---------------- */
+diagram.addEventListener('click', e => {
+  const pc = e.target.closest('.pchip, .rchip');
+  if (pc) { selected = 't:' + pc.dataset.t; applyLineage(); return openPartition(pc.dataset.t, +pc.dataset.p); }
+  const bh = e.target.closest('[data-broker]'); if (bh) return openBroker(+bh.dataset.broker);
+  const cr = e.target.closest('.crow'); if (cr) { selected = 'g:' + cr.dataset.g; applyLineage(); return openConsumer(cr.dataset.g, cr.dataset.c); }
+  const n = e.target.closest('[data-node]');
+  if (n) { const id = n.dataset.node; selected = inGraph(id) ? id : null; applyLineage(); return openNode(id); }
+  selected = null; applyLineage();
+});
+diagram.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role="button"]')) { e.preventDefault(); e.target.click(); }
+});
+diagram.addEventListener('mouseover', e => {
+  const r = e.target.closest('.rchip'); diagram.querySelectorAll('.rchip.hl').forEach(x => x.classList.remove('hl'));
+  if (r) diagram.querySelectorAll(`.rchip[data-t="${r.dataset.t}"][data-p="${r.dataset.p}"]`).forEach(x => x.classList.add('hl'));
+});
+document.querySelectorAll('.labs [data-act]').forEach(b => b.addEventListener('click', () => act(b.dataset.act)));
+function setView(phy) {
+  physical = phy;
+  $('#logical').hidden = phy; $('#physical').hidden = !phy;
+  $('#v-log').setAttribute('aria-pressed', !phy); $('#v-phy').setAttribute('aria-pressed', phy);
+  queueEdges();
+}
+$('#v-log').addEventListener('click', () => setView(false));
+$('#v-phy').addEventListener('click', () => setView(true));
+const playBtn = $('#play');
+const syncPlay = () => { playBtn.textContent = playing ? 'Pause' : 'Lecture'; };
+playBtn.addEventListener('click', () => { playing = !playing; syncPlay(); });
+
+/* ---------------- Glossaire ---------------- */
+const cats = [...new Set(Object.values(C).map(c => c.cat))];
+$('#gloss').innerHTML = cats.map(cat => `<div class="gcat">${cat}</div><div class="gloss">${Object.entries(C).filter(([, c]) => c.cat === cat).map(([id, c]) => `<button class="gcard" data-concept="${id}"><b>${c.t}</b><span>${c.s}</span></button>`).join('')}</div>`).join('');
+document.addEventListener('click', e => {
+  if (dlg.contains(e.target)) return;
+  const c = e.target.closest('#gloss [data-concept], #message [data-concept], .ia-call [data-concept]'); if (c) openConcept(c.dataset.concept);
+});
+
+/* ---------------- Animation batch vs streaming ---------------- */
+const bc = $('#bs-canvas'), bx = bc.getContext('2d');
+const LANES = [
+  {color:'s', label:'STREAMING (Bluesky) : chaque événement part et est traité aussitôt', short:'STREAMING (Bluesky)'},
+  {color:'b', label:'BATCH, la source accumule (GDELT) : le fichier se remplit chez GDELT, tu le prends dès sa publication', short:'BATCH, la source accumule (GDELT)', bucket:0.22, period:6000, phase:6000, bucketLabel:'fichier GDELT', flushLabel:'publié dans', doneLabel:'publié'},
+  {color:'a', label:'BATCH, tu accumules (archivage) : tout arrive tout de suite, c\'est toi qui regroupes avant d\'écrire', short:'BATCH, tu accumules (archivage)', bucket:0.68, period:6000, phase:3000, bucketLabel:'ton tampon', flushLabel:'écrit dans', doneLabel:'écrit'},
+];
+LANES.forEach(l => { l.next = l.phase || 0; l.no = 0; l.msg = null; l.n = 0; l.lat = 0; });
+let bsT = 0, bsItems = [];
+const ARRIVE = 1400;
+function bsStep(dt) {
+  bsT += dt;
+  if (Math.random() < dt / 1000 * 1.5) LANES.forEach(l => bsItems.push({l, born: bsT, flushAt: null}));
+  LANES.forEach(l => {
+    if (!l.bucket || bsT < l.next) return;
+    const w = bsItems.filter(i => i.l === l && i.flushAt == null && bsT - i.born >= ARRIVE * l.bucket);
+    w.forEach(i => i.flushAt = bsT);
+    l.no++; l.msg = {t: bsT, n: w.length, no: l.no}; l.next += l.period;
+  });
+  bsItems = bsItems.filter(i => {
+    const l = i.l; let doneAt;
+    if (!l.bucket) doneAt = i.born + ARRIVE;
+    else if (i.flushAt == null) return true;
+    else doneAt = i.flushAt + ARRIVE * (1 - l.bucket);
+    if (bsT >= doneAt) { l.n++; l.lat += doneAt - i.born; return false; }
+    return true;
+  });
+}
+for (let i = 0; i < 280; i++) bsStep(50);
+function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+let colors = {};
+function readColors() { colors = {fg: cssVar('--fg'), muted: cssVar('--muted'), line: cssVar('--line'), s: cssVar('--c-bluesky'), b: cssVar('--c-gdelt'), a: cssVar('--c-opensky'), surf: cssVar('--surface-2'), mono: cssVar('--f-mono'), body: cssVar('--f-body')}; }
+readColors();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(readColors, 30));
+new MutationObserver(() => setTimeout(readColors, 30)).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'class', 'style']});
+const rrect = (x, y, w, h) => { bx.beginPath(); bx.roundRect ? bx.roundRect(x, y, w, h, 8) : bx.rect(x, y, w, h); bx.fill(); bx.stroke(); };
+const sec = ms => (Math.max(0, ms) / 1000).toFixed(1).replace('.', ',');
+function bsDraw() {
+  const dpr = window.devicePixelRatio || 1, W = bc.clientWidth, H = bc.clientHeight;
+  if (bc.width !== Math.round(W * dpr) || bc.height !== Math.round(H * dpr)) { bc.width = Math.round(W * dpr); bc.height = Math.round(H * dpr); }
+  bx.setTransform(dpr, 0, 0, dpr, 0, 0); bx.clearRect(0, 0, W, H);
+  const narrow = W < 700, x0 = 16, procW = narrow ? 80 : 118, procX = W - procW - 14, track = procX - x0;
+  const border = x0 + track * 0.45, ys = [70, 180, 290];
+  // frontière source / toi
+  bx.setLineDash([4, 5]); bx.strokeStyle = colors.muted; bx.lineWidth = 1;
+  bx.beginPath(); bx.moveTo(border, 44); bx.lineTo(border, H - 22); bx.stroke(); bx.setLineDash([]);
+  bx.fillStyle = colors.muted; bx.font = `600 11px ${colors.mono}`;
+  bx.textAlign = 'right'; bx.fillText('CHEZ LA SOURCE', border - 8, H - 8);
+  bx.textAlign = 'left'; bx.fillText('CHEZ TOI', border + 8, H - 8);
+  LANES.forEach((l, k) => {
+    const y = ys[k], col = colors[l.color];
+    bx.textAlign = 'left'; bx.fillStyle = col; bx.font = `600 12px ${colors.mono}`;
+    bx.fillText(narrow ? l.short : l.label, x0, y - 36);
+    bx.strokeStyle = colors.line; bx.lineWidth = 2;
+    bx.beginPath(); bx.moveTo(x0, y); bx.lineTo(procX, y); bx.stroke();
+    bx.textAlign = 'center';
+    if (l.bucket) {
+      const bxc = x0 + track * l.bucket;
+      const waiting = bsItems.filter(i => i.l === l && i.flushAt == null && bsT - i.born >= ARRIVE * l.bucket).length;
+      bx.fillStyle = colors.surf; bx.strokeStyle = col; bx.lineWidth = 1.5; rrect(bxc - 44, y - 20, 88, 40);
+      bx.fillStyle = colors.fg; bx.font = `600 11px ${colors.body}`; bx.fillText(l.bucketLabel, bxc, y - 4);
+      bx.font = `600 11px ${colors.mono}`; bx.fillText(`${waiting} en attente`, bxc, y + 11);
+      bx.fillStyle = colors.muted; bx.font = `11px ${colors.body}`;
+      if (l.msg && bsT - l.msg.t < 1800) { bx.fillStyle = col; bx.font = `600 11px ${colors.body}`; bx.fillText(`lot n°${l.msg.no} ${l.doneLabel} : ${l.msg.n} év.`, bxc, y + 34); }
+      else bx.fillText(`${l.flushLabel} ${sec(l.next - bsT)} s`, bxc, y + 34);
+    }
+    bx.fillStyle = colors.surf; bx.strokeStyle = col; bx.lineWidth = 1.5; rrect(procX, y - 20, procW, 40);
+    bx.fillStyle = colors.fg; bx.font = `600 11px ${colors.body}`; bx.fillText('traitement', procX + procW / 2, y - 4);
+    bx.fillStyle = colors.muted; bx.font = `10.5px ${colors.mono}`; bx.fillText(`latence ${l.n ? sec(l.lat / l.n) : '–'} s`, procX + procW / 2, y + 12);
+  });
+  bx.textAlign = 'left';
+  bsItems.forEach(i => {
+    const l = i.l, y = ys[LANES.indexOf(l)];
+    let f;
+    if (!l.bucket) f = Math.min(1, (bsT - i.born) / ARRIVE);
+    else if (i.flushAt == null) { f = (bsT - i.born) / ARRIVE; if (f >= l.bucket) return; }
+    else f = Math.min(1, l.bucket + (bsT - i.flushAt) / ARRIVE);
+    const x = x0 + track * f;
+    if (l.bucket && i.flushAt == null && x > x0 + track * l.bucket - 44) return;
+    bx.fillStyle = colors[l.color]; bx.beginPath(); bx.arc(x, y, 4.5, 0, Math.PI * 2); bx.fill();
+  });
+}
+
+/* ---------------- Boucle principale ---------------- */
+let last = performance.now(), tickAcc = 0, uiAcc = 0, modalAcc = 0;
+function frame(now) {
+  const dt = Math.min(100, now - last); last = now;
+  if (playing) {
+    simNow += dt; runTasks(); emit();
+    tickAcc += dt; while (tickAcc >= 400) { tickAcc -= 400; consumeTick(); }
+    bsStep(dt);
+  }
+  drawDots(); bsDraw();
+  uiAcc += dt; if (uiAcc > 200) { uiAcc = 0; refresh(); }
+  modalAcc += dt; if (modalAcc > 1000) { modalAcc = 0; if (current && current.live && dlg.open) renderModal(); }
+  requestAnimationFrame(frame);
+}
+
+render(); refresh(true); syncPlay();
+const ro = new ResizeObserver(queueEdges);
+ro.observe(diagram);
+diagram.querySelectorAll('.node, .cluster, .cons').forEach(n => ro.observe(n));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(queueEdges);
+queueEdges();
+requestAnimationFrame(frame);
+})();
+</script>

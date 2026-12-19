@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API exploration · Bluesky × Kafka</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+
+<!-- ===================== NAVBAR ===================== -->
+<nav class="nav">
+  <a class="brand" href="api-exploration.html"><span>Bluesky × Kafka</span></a>
+  <div class="dropdown" id="dd">
+    <button class="dd-btn" onclick="document.getElementById('dd').classList.toggle('open')">Pages ▾</button>
+    <div class="dd-menu">
+      <a href="architecture.html" style="--c:var(--green)"><i></i>Architecture animée</a>
+      <a href="cheminement.html" style="--c:var(--teal)"><i></i>Cheminement</a>
+      <a href="api-exploration.html" class="actif" style="--c:var(--sky)"><i></i>M0 — API exploration</a>
+      <a href="m1-producer.html" style="--c:var(--violet)"><i></i>M1 — Faire entrer Bluesky dans Kafka</a>
+      <a href="dashboard-api.html" style="--c:var(--pink)"><i></i>A2 — Backend du dashboard (api.py)</a>
+      <a href="m2-stockage.html" style="--c:#6366f1"><i></i>M2 — Stocker sans perte ni doublon</a>
+      <a href="m3-lag.html" style="--c:var(--red)"><i></i>M3 — Le lag et plusieurs consumers</a>
+      <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
+      <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+    </div>
+  </div>
+</nav>
+
+<main class="page">
+  <h1>API exploration</h1>
+  <p class="sous-titre">Ce qu'on a appris sur la source <b>Bluesky Jetstream</b> avant d'écrire la moindre ligne de producer.</p>
+
+  <!-- ===================== 1. LA SOURCE ===================== -->
+  <h2><span class="num" style="--c:var(--sky)">1</span>La source</h2>
+  <div class="flux">
+    <div class="bloc" style="--c:var(--sky)">Bluesky<small>~40 M de comptes</small></div>
+    <div class="fleche">pousse<br>(push)</div>
+    <div class="bloc" style="--c:var(--violet)">Jetstream<small>serveur public</small></div>
+    <div class="fleche">WebSocket</div>
+    <div class="bloc" style="--c:var(--pink)">notre script<small>explorer.py</small></div>
+  </div>
+  <p class="note">Adresse : <code>wss://jetstream2.us-east.bsky.network/subscribe</code> · sans clé d'API · on se connecte, et le serveur envoie les événements tout seul.</p>
+
+  <!-- ===================== 2. LE VOLUME ===================== -->
+  <h2><span class="num" style="--c:var(--orange)">2</span>Le volume (les V de Volume et Vélocité)</h2>
+  <div class="grille g4">
+    <div class="carte" style="--c:var(--orange)"><div class="chiffre">304 à 440</div>événements / seconde<br><span class="note">selon l'heure (nuit / jour aux États-Unis)</span></div>
+    <div class="carte" style="--c:var(--pink)"><div class="chiffre">~570 o</div>par événement brut</div>
+    <div class="carte" style="--c:var(--violet)"><div class="chiffre">~26 M</div>événements / jour</div>
+    <div class="carte" style="--c:var(--red)"><div class="chiffre">~15 Go</div>par jour en brut<br><span class="note">≈ 105 Go sur 7 jours</span></div>
+  </div>
+  <p class="note">Mesures : 4 374 événements en 10 s (27/11, après-midi) · 9 115 événements et 5,2 Mo en 30 s (28/11, 7h).</p>
+
+  <div class="carte" style="--c:var(--pink);margin-top:14px">
+    <h3>Répartition par type d'objet (10 s)</h3>
+    <div><span class="barre" style="--c:var(--pink);width:285px"></span>like · 2 848 (65 %)</div>
+    <div><span class="barre" style="--c:var(--sky);width:47px"></span>post · 469</div>
+    <div><span class="barre" style="--c:var(--violet);width:44px"></span>repost · 438</div>
+    <div><span class="barre" style="--c:var(--orange);width:39px"></span>follow · 385</div>
+    <div><span class="barre" style="--c:var(--teal);width:10px"></span>autres · 234</div>
+    <p class="note" style="margin:8px 0 0">Opérations : create 4 243 · delete 88 · update 26.</p>
+  </div>
+
+  <!-- ===================== 3. ANATOMIE D'UN MESSAGE ===================== -->
+  <h2><span class="num" style="--c:var(--violet)">3</span>Anatomie d'un message : 3 étages</h2>
+  <div class="etage" style="--c:var(--sky)">
+    <span class="etiquette">Étage 1 · toujours présent</span>
+    <div class="champ"><b>did</b><span><b>qui</b> : identifiant permanent du compte (≈ un <code>user_id</code>), ne change pas si le pseudo change</span></div>
+    <div class="champ"><b>time_us</b><span><b>quand</b> Jetstream l'a vu : microsecondes depuis 1970 (÷ 1 000 000 = timestamp Unix)</span></div>
+    <div class="champ"><b>kind</b><span><b>quelle sorte</b> de message : <code>commit</code> · <code>identity</code> · <code>account</code></span></div>
+
+    <div class="etage" style="--c:var(--violet)">
+      <span class="etiquette">Étage 2 · commit (si kind = commit)</span>
+      <div class="champ"><b>collection</b><span><b>quel type</b> d'objet ≈ <b>nom de table</b> (<code>app.bsky.feed.like</code>…)</span></div>
+      <div class="champ"><b>operation</b><span><b>ce qu'on lui fait</b> ≈ verbe SQL : <code>create</code> / <code>update</code> / <code>delete</code></span></div>
+      <div class="champ"><b>rkey</b><span><b>lequel</b> ≈ clé primaire de l'objet (pour le profil : toujours <code>self</code>)</span></div>
+      <div class="champ"><b>rev</b><span>numéro de <b>version du dépôt</b> du compte après ce changement (nouveau à chaque action, triable)</span></div>
+      <div class="champ"><b>cid</b><span><b>empreinte du contenu</b> (hash) : change si le contenu change</span></div>
+
+      <div class="etage" style="--c:var(--pink)">
+        <span class="etiquette">Étage 3 · record (absent si delete)</span>
+        <div class="champ"><b>record</b><span><b>le contenu</b> de l'objet ≈ les colonnes de la ligne. Différent selon la collection : un like a 3 champs, un post jusqu’à ~10. <i>(Détail : à venir.)</i></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="boutons"><span class="note">Voir un vrai message :</span>
+    <button class="voir" style="--c:var(--pink)" onclick="voir('like créé')">{ } un like</button><button class="voir" style="--c:var(--sky)" onclick="voir('post créé, simple')">{ } un post</button><button class="voir" style="--c:var(--red)" onclick="voir('post supprimé')">{ } un delete (sans record)</button></div>
+
+  <details class="carte" style="--c:var(--sky);margin-top:16px"><summary><span>Zoom : que veut dire <code>did:plc:…</code> ?</span></summary>
+    <div>
+      <div class="flux" style="font-family:ui-monospace,monospace">
+        <div class="bloc" style="--c:var(--sky)">did<small>« c'est un DID »</small></div>
+        <div class="fleche">:</div>
+        <div class="bloc" style="--c:var(--violet)">plc<small>la méthode : où chercher</small></div>
+        <div class="fleche">:</div>
+        <div class="bloc" style="--c:var(--pink)">kwhq5qy4mm3u…<small>l'identifiant (24 car.)</small></div>
+      </div>
+      <p style="margin:6px 0"><b>DID</b> = Decentralized Identifier, un standard du W3C. <b>plc</b> = les infos du compte sont dans
+        <b>l'annuaire PLC</b> tenu par Bluesky (<code>plc.directory</code>), qui associe l'identifiant au <b>pseudo actuel</b> et au <b>serveur</b> qui range ses données.</p>
+      <div class="grille g2">
+        <div class="carte" style="--c:var(--violet)"><h3>Pourquoi le did ne change jamais</h3>Quand le pseudo change, on met seulement à jour l'annuaire
+          → c'est ce qu'annonce un message <code>kind: identity</code>.</div>
+        <div class="carte" style="--c:var(--teal)"><h3>L'autre méthode (rare)</h3><code>did:web:alice.com</code> : le compte est rattaché
+          à un <b>nom de domaine</b> que la personne possède, sans l'annuaire de Bluesky.</div>
+      </div>
+      <div class="alerte" style="--c:var(--sky)"><b>Pour nous :</b> le did est un <b>identifiant opaque</b>. On ne le découpe pas, on n'interroge
+        jamais l'annuaire : la chaîne entière sert de clé.</div>
+    </div></details>
+
+  <!-- ===================== 4. LES 3 KIND ===================== -->
+  <h2><span class="num" style="--c:var(--green)">4</span>Les 3 sortes de messages (<code>kind</code>)</h2>
+  <div class="grille g3">
+    <details class="carte" style="--c:var(--green)"><summary>commit <span class="pastille" style="--c:var(--green)">≈ 99 %</span></summary>
+      <div>Quelqu'un a <b>créé, modifié ou supprimé</b> un objet : post, like, follow… C'est ce qui nous intéresse presque toujours.<div class="boutons"><button class="voir" style="--c:var(--green)" onclick="voir('follow créé')">{ } exemple</button></div></div></details>
+    <details class="carte" style="--c:var(--sky)"><summary>identity <span class="pastille" style="--c:var(--sky)">rare</span></summary>
+      <div>Un compte a changé de <b>pseudo</b>. Personne ne s'en sert pour l'instant.<div class="boutons"><button class="voir" style="--c:var(--sky)" onclick="voir('identity')">{ } exemple</button></div></div></details>
+    <details class="carte" style="--c:var(--red)"><summary>account <span class="pastille" style="--c:var(--red)">rare</span></summary>
+      <div>Un compte a été <b>activé, désactivé ou banni</b> (<code>"status": "takendown"</code> = banni par la modération). Utile pour le panneau Alertes.<div class="boutons"><button class="voir" style="--c:var(--red)" onclick="voir('account')">{ } exemple</button></div></div></details>
+  </div>
+  <div class="alerte" style="--c:var(--green)"><b>Décision :</b> on garde les 3 sortes dans Kafka. <b>Le topic brut garde tout, on filtre en aval</b> :
+    ce que le producer jette n'entre jamais dans Kafka et ne pourra jamais être rejoué.</div>
+
+  <!-- ===================== 5. COLLECTIONS ET OPÉRATIONS ===================== -->
+  <h2><span class="num" style="--c:var(--pink)">5</span>Collections (les tables) × opérations (les verbes)</h2>
+  <table>
+    <tr><th>collection</th><th>objet</th><th>create</th><th>delete</th><th>exemples réels</th></tr>
+    <tr><td><code>app.bsky.feed.post</code></td><td>un post</td><td>poster</td><td>supprimer son post</td><td><button class="voir" style="--c:var(--sky)" onclick="voir('post créé, simple')">{ } create</button><button class="voir" style="--c:var(--red)" onclick="voir('post supprimé')">{ } delete</button></td></tr>
+    <tr><td><code>app.bsky.feed.like</code></td><td>un like</td><td>liker</td><td>retirer son like (unlike)</td><td><button class="voir" style="--c:var(--pink)" onclick="voir('like créé')">{ } create</button><button class="voir" style="--c:var(--red)" onclick="voir('like supprimé (unlike)')">{ } delete</button></td></tr>
+    <tr><td><code>app.bsky.feed.repost</code></td><td>un repost</td><td>reposter</td><td>annuler le repost</td><td><button class="voir" style="--c:var(--violet)" onclick="voir('repost créé')">{ } create</button></td></tr>
+    <tr><td><code>app.bsky.graph.follow</code></td><td>un abonnement</td><td>suivre</td><td>se désabonner (unfollow)</td><td><button class="voir" style="--c:var(--orange)" onclick="voir('follow créé')">{ } create</button></td></tr>
+    <tr><td><code>app.bsky.graph.block</code></td><td>un blocage</td><td>bloquer</td><td>débloquer</td><td><button class="voir" style="--c:var(--red)" onclick="voir('block créé')">{ } create</button></td></tr>
+    <tr><td><code>app.bsky.actor.profile</code></td><td>le profil (rkey = <code>self</code>)</td><td>créer son profil</td><td>supprimer son profil · <b>update</b> = modifier sa bio</td><td><button class="voir" style="--c:var(--teal)" onclick="voir('profil modifié (update)')">{ } update</button></td></tr>
+  </table>
+  <p class="note">Toute action « défaire » est un <b>delete</b> de l'objet créé au départ. C'est <b>collection</b> qui dit le type d'objet, jamais l'opération.
+    Chaque commit a la forme d'une ligne de journal de base de données → c'est la logique d'un <b>CDC</b> (séance 4).</p>
+
+  <!-- ===================== 6. IDENTIFIER ===================== -->
+  <h2><span class="num" style="--c:var(--violet)">6</span>Identifier : rkey, rev, cid</h2>
+  <div class="grille g3">
+    <div class="carte" style="--c:var(--sky)"><h3>rkey → l'objet</h3>« De <b>quel</b> post parle-t-on ? »<br><span class="note">Git : le nom du fichier</span></div>
+    <div class="carte" style="--c:var(--violet)"><h3>rev → le changement</h3>« <b>Quelle</b> action, dans l'ordre des actions du compte ? »<br><span class="note">Git : le commit</span></div>
+    <div class="carte" style="--c:var(--pink)"><h3>cid → le contenu</h3>« Le contenu <b>a-t-il changé</b> ? »<br><span class="note">Git : le hash du contenu</span></div>
+  </div>
+  <div class="alerte" style="--c:var(--violet)"><b>Un objet</b> = <code>did</code> + <code>collection</code> + <code>rkey</code> &nbsp;→&nbsp;
+    ex. <code>did:plc:abc / app.bsky.actor.profile / self</code> = le profil de ce compte.</div>
+
+  <div class="grille g2" style="margin-top:14px">
+    <div class="carte" style="--c:var(--violet)">
+      <h3>Un profil modifié plusieurs fois</h3>
+      <table>
+        <tr><th>action</th><th>rkey</th><th>rev</th><th>cid</th></tr>
+        <tr><td>create</td><td><code>self</code></td><td>…aaa</td><td>bafy…111</td></tr>
+        <tr><td>update</td><td><code>self</code></td><td>…bbb</td><td>bafy…222</td></tr>
+        <tr><td>update</td><td><code>self</code></td><td>…ccc</td><td>bafy…333</td></tr>
+        <tr><td>delete</td><td><code>self</code></td><td>…ddd</td><td><i>absent</i></td></tr>
+      </table>
+      <div class="boutons"><button class="voir" style="--c:var(--violet)" onclick="voir('profil modifié (update)')">{ } un vrai update de profil (rkey = self)</button></div>
+    </div>
+    <div class="carte" style="--c:var(--pink)">
+      <h3>Like, unlike, re-like</h3>
+      <table>
+        <tr><th>action</th><th>rkey</th><th>rev</th><th>cid</th></tr>
+        <tr><td>like</td><td>L1</td><td>…aaa</td><td>bafy…111</td></tr>
+        <tr><td>unlike</td><td>L1 <span class="note">(même objet)</span></td><td>…bbb</td><td><i>absent</i></td></tr>
+        <tr><td>re-like</td><td>L2 <span class="note">(nouvel objet)</span></td><td>…ccc</td><td>bafy…999</td></tr>
+      </table>
+      <div class="boutons"><button class="voir" style="--c:var(--pink)" onclick="voir('like créé')">{ } un vrai like</button><button class="voir" style="--c:var(--red)" onclick="voir('like supprimé (unlike)')">{ } un vrai unlike</button></div>
+    </div>
+  </div>
+
+  <!-- ===================== 7. PIÈGES ===================== -->
+  <h2><span class="num" style="--c:var(--red)">7</span>Les pièges repérés</h2>
+  <div class="grille g2">
+    <details class="carte" style="--c:var(--red)"><summary>Un delete n'a ni record ni cid</summary>
+      <div>Le message ne contient que <code>operation</code>, <code>collection</code>, <code>rkey</code>.
+      Un code qui lit <code>e["commit"]["record"]</code> sans précaution <b>plante au premier delete</b>.<div class="boutons"><button class="voir" style="--c:var(--red)" onclick="voir('post supprimé')">{ } voir un vrai delete</button></div></div></details>
+    <details class="carte" style="--c:var(--orange)"><summary>Un unlike ne dit pas quel post perd un like</summary>
+      <div>
+        <div class="flux">
+          <div class="bloc" style="--c:var(--green)">10h00 like<small>alice / L1 → post-P</small></div>
+          <div class="fleche">le consumer<br>mémorise</div>
+          <div class="bloc" style="--c:var(--violet)">table<small>alice / L1 = post-P</small></div>
+          <div class="fleche">10h05<br>unlike L1</div>
+          <div class="bloc" style="--c:var(--red)">−1 sur post-P</div>
+        </div>
+        C'est un traitement <b>avec état</b> : le consumer doit se souvenir du passé. Si la table est perdue au redémarrage,
+        le −1 n'est jamais fait et le compteur reste <b>faux pour toujours</b>. Parades (M4) : table sur disque, ou la reconstruire en relisant le topic.
+      </div></details>
+    <details class="carte" style="--c:var(--violet)"><summary>Un delete est une indication : Kafka n'efface rien</summary>
+      <div>
+        Le topic est un journal <b>append-only</b>. Le delete est un <b>nouveau message</b> ajouté à la fin ; le follow d'origine reste là.
+        <div class="flux" style="font-family:ui-monospace,monospace;font-size:.85rem">
+          <div class="bloc" style="--c:var(--green)">offset 1041<small>K create 3n3e…632a → L</small></div>
+          <div class="fleche">…</div>
+          <div class="bloc" style="--c:var(--red)">offset 9387<small>K delete 3n3e…632a</small></div>
+        </div>
+        On retrouve qui est concerné grâce au <b>même rkey</b> dans les deux messages. <b>C'est le consumer qui décide quoi faire du delete :</b>
+        <table>
+          <tr><td>table « qui suit qui maintenant »</td><td>il supprime la ligne <b>dans sa base</b> (pas dans Kafka)</td></tr>
+          <tr><td>historique</td><td>il ajoute une ligne « unfollow », sans rien effacer</td></tr>
+        </table>
+        <div class="alerte" style="--c:var(--orange)"><b>Limite :</b> si le follow date d'avant notre branchement, on ne l'a jamais reçu → impossible de savoir
+          qui est unfollow. En prenant un flux en cours de route, on ne connaît pas l'<b>état de départ</b>. Solution classique : <b>snapshot + flux</b>
+          (ce que fait Debezium en CDC). Nous : on accepte, les compteurs partent de zéro.</div>
+        <p class="note" style="margin:6px 0 0">Effacer vraiment les anciens messages d'une clé : compaction + tombstones (M8).</p>
+      </div></details>
+  </div>
+
+  <!-- ===================== 8. LE RECORD D'UN POST ===================== -->
+  <h2><span class="num" style="--c:var(--sky)">8</span>Le record d'un post : 4 champs optionnels</h2>
+  <div class="grille g2">
+    <details class="carte" style="--c:var(--orange)"><summary><span><code>langs</code> : 89 % des posts</span></summary>
+      <div>La langue est <b>déclarée par l'appli</b> (souvent la langue du téléphone), pas détectée : parfois fausse, parfois absente.
+      Valeurs à normaliser (<code>en</code> et <code>en-US</code> comptés à part). <b>Qualité des données</b> (plus tard) : comparer avec un détecteur de langue sur le texte.</div></details>
+    <details class="carte" style="--c:var(--green)"><summary><span><code>facets</code> : 30 %</span></summary>
+      <div>Annotations sur des morceaux du texte : <code>index</code> (byteStart / byteEnd, en octets UTF-8) + <code>features</code>.
+        <table>
+          <tr><td><code>…#tag</code></td><td>hashtag → champ <code>tag</code> (sans le #)</td></tr>
+          <tr><td><code>…#link</code></td><td>lien → champ <code>uri</code></td></tr>
+          <tr><td><code>…#mention</code></td><td>@compte → champ <code>did</code></td></tr>
+        </table>
+        Sert au panneau <b>Hashtags</b> (consumer <code>g_stats</code>, M4).
+        <div class="boutons"><button class="voir" style="--c:var(--green)" onclick="voir('post créé avec hashtag (facets)')">{ } un vrai post avec hashtag</button></div></div></details>
+    <details class="carte" style="--c:var(--violet)"><summary><span><code>reply</code> : 35 %</span></summary>
+      <div><code>parent</code> = le post auquel on répond, <code>root</code> = le premier post du fil.
+        <div class="flux"><div class="bloc" style="--c:var(--sky)">A<small>pas de reply</small></div><div class="fleche">←</div>
+        <div class="bloc" style="--c:var(--violet)">B<small>parent A · root A</small></div><div class="fleche">←</div>
+        <div class="bloc" style="--c:var(--pink)">C<small>parent B · root A</small></div></div>
+        Sert à compter les réponses par post et à reconstruire un fil (même <code>root</code>).
+        <div class="boutons"><button class="voir" style="--c:var(--violet)" onclick="voir('post créé en réponse (reply)')">{ } une vraie réponse</button></div></div></details>
+    <details class="carte" style="--c:var(--pink)"><summary><span><code>embed</code> : 44 %</span></summary>
+      <div>La pièce jointe, selon <code>$type</code> (sur 30 s) : <code>external</code> carte de lien 167 · <code>images</code> 106 · <code>record</code> post cité 33 ·
+        <code>video</code> 15 · <code>recordWithMedia</code> 6 · <code>gallery</code> 2 (hors doc officielle).
+        <b>L'image n'est pas dans le flux</b> : seulement une référence (<code>ref.$link</code> = hash, <code>mimeType</code>, <code>size</code>, <code>alt</code> souvent vide).
+        L'afficher = enrichissement (téléchargement à part).
+        <div class="boutons"><button class="voir" style="--c:var(--pink)" onclick="voir('post créé avec image (embed)')">{ } un vrai post avec images</button></div></div></details>
+  </div>
+  <p class="note">Règle pour le consumer : <code>record.get("langs", [])</code>, jamais <code>record["langs"]</code>. Toujours présents : <code>text</code>, <code>createdAt</code>, <code>$type</code>.</p>
+
+  <!-- ===================== 9. CE QUE DIT LA CAPTURE ===================== -->
+  <h2><span class="num" style="--c:var(--orange)">9</span>Ce que dit la capture (<code>explorer.py analyser</code>, 9 115 événements)</h2>
+  <div class="grille g2">
+    <details class="carte" style="--c:var(--green)"><summary>Clé <code>did</code> : la charge se répartit bien</summary>
+      <div>4 127 comptes distincts ; le plus actif = <b>4,4 %</b> du trafic. Avec <code>collection</code> comme clé, les likes (<b>55 %</b> des commits) iraient sur une seule partition.
+      <div class="alerte" style="--c:var(--orange)"><b>Hot key repérée :</b> les 3 comptes les plus actifs (400, 200, 200 évts) ne font que des <code>app.bsky.graph.listitem</code> create,
+      par paquets de 200 : un outil automatique qui remplit des listes. Supportable à 4 %.</div></div></details>
+    <details class="carte" style="--c:var(--red)"><summary>Un commit = parfois plusieurs actions</summary>
+      <div><b>9 089</b> commits mais seulement <b>7 142</b> couples (<code>did</code>, <code>rev</code>) → <b>100 collisions</b>.
+      Le compte aux 200 <code>listitem</code> les a écrits avec <b>un seul rev</b>. Donc <code>did + rev</code> n'identifie pas un événement.
+      <code>(did, collection, rkey, time_us)</code> : 0 collision. <code>time_us</code> seul : pas unique.</div></details>
+    <details class="carte" style="--c:var(--teal)"><summary>Pourquoi l'<code>event_id</code> a 4 morceaux</summary>
+      <div>Deux règles : <b>événements différents → id différents</b> (sinon on perd de la donnée) ;
+      <b>même événement reçu 2 fois → même id</b> (sinon on compte en double). Ce qui casse si on retire un morceau :
+        <table>
+          <tr><th>Sans…</th><th>Ce qui casse</th></tr>
+          <tr><td><code>rev</code></td><td>3 modifs du même profil (rkey <code>self</code>) → même id → les modifs 2 et 3 jetées comme doublons</td></tr>
+          <tr><td><code>rkey</code></td><td>200 <code>listitem</code> dans un seul commit (même rev) → 199 jetés (les 100 collisions mesurées)</td></tr>
+          <tr><td><code>collection</code></td><td>un rkey n'est unique que <b>dans</b> sa collection (<code>self</code> sert à plusieurs)</td></tr>
+          <tr><td><code>did</code></td><td>rkey et rev sont générés par chaque compte à partir de l'heure → deux comptes peuvent tomber pareil</td></tr>
+        </table>
+        <b>Objet</b> (<code>did + collection + rkey</code>) + <b>version</b> (<code>rev</code>), passé dans <code>sha256</code> (un texte de 64 caractères).
+        <div class="alerte" style="--c:var(--orange)"><b>Pas de <code>uuid4</code></b> (modèle du cours) : tiré au hasard, il change si le même événement revient
+        (reconnexion <code>cursor</code>, redémarrage) → les doublons passent. Un id <b>calculé depuis le contenu</b> reste le même.</div>
+        <p class="note" style="margin:6px 0 0"><code>identity</code> / <code>account</code> n'ont pas de commit → formule <code>did + kind + time_us</code>.</p>
+      </div></details>
+    <details class="carte" style="--c:var(--violet)"><summary>Deux horloges : <code>createdAt</code> n'est pas fiable</summary>
+      <div>Écart <code>time_us</code> − <code>createdAt</code> sur 746 posts : médiane <b>1 s</b>, min <b>−1 671 s</b> (téléphone en avance de 28 min),
+      max <b>+71 190 s</b> (post daté de 20 h avant : import ou antidaté). <code>createdAt</code> est écrit par l'appli de l'utilisateur,
+      <code>time_us</code> par le serveur Jetstream.</div></details>
+    <details class="carte" style="--c:var(--sky)"><summary>De quoi nourrir l'app</summary>
+      <div>Langues : en 371, ja 151, de 27, en-US 24, ko 24, fr 11… · <b>414 hashtags</b> en 30 s ·
+      <b>4 955 likes</b> sur 4 415 posts, le plus liké : 11 likes en 30 s.</div></details>
+  </div>
+
+  <!-- ===================== 10. DÉCISIONS ===================== -->
+  <h2><span class="num" style="--c:var(--teal)">10</span>Ce que ça décide pour la suite</h2>
+  <table>
+    <tr><th>Sujet</th><th>Décision ou piste</th><th>Statut</th></tr>
+    <tr><td>Que garder dans Kafka ?</td><td>les 3 <code>kind</code> ; le topic brut garde tout</td><td><span class="statut s-ok">décidé</span></td></tr>
+    <tr><td>Texte des posts, pseudos</td><td><b>on garde tout</b> (apprentissage perso, données locales, jamais dans Git) ; pseudos via enrichissement (absents du flux) ; suppressions traitées plus tard</td><td><span class="statut s-ok">décidé</span></td></tr>
+    <tr><td>Clé de partition</td><td><code>did</code> : ordre garanti par compte, charge bien répartie (max 4,4 %) ; <code>collection</code> ferait une hot partition (likes = 55 %)</td><td><span class="statut s-ok">décidé</span></td></tr>
+    <tr><td>event_id</td><td><code>did + collection + rkey + rev</code> : <code>rev</code> distingue les versions d'un même objet, <code>collection + rkey</code> les objets d'un même commit (<code>did + rev</code> seul : 100 collisions)</td><td><span class="statut s-ok">décidé</span></td></tr>
+    <tr><td>event_time</td><td><code>time_us</code> (horloge serveur) ; <code>createdAt</code> gardé dans le payload, à traiter en qualité des données</td><td><span class="statut s-ok">décidé</span></td></tr>
+    <tr><td>Champs optionnels</td><td><code>langs</code>, <code>facets</code>, <code>reply</code>, <code>embed</code> (et <code>record</code> / <code>cid</code> absents au delete) : lecture avec <code>.get()</code></td><td><span class="statut s-ok">décidé</span></td></tr>
+    <tr><td>Volume</td><td>payload complet ; rétention (<code>retention.ms</code>) et compression (<code>zstd</code>) ; nombre de partitions (impossible à réduire ensuite)</td><td><span class="statut s-avoir">à régler en M1</span></td></tr>
+    <tr><td>Test <code>cursor</code></td><td>rejouer le passé côté source (≈ <code>--reset-offsets</code>)</td><td><span class="statut s-avoir">reporté (M7)</span></td></tr>
+  </table>
+</main>
+
+<!-- ===================== MODALE D'EXEMPLE ===================== -->
+<div class="modale" id="modale" onclick="if(event.target===this)fermerModale()">
+  <div class="modale-boite" id="modale-boite">
+    <button class="fermer" onclick="fermerModale()">×</button>
+    <h3 id="modale-titre"></h3>
+    <div class="note" id="modale-texte"></div>
+    <pre class="json" id="modale-json"></pre>
+    <p class="note" style="margin:10px 0 0">Message réel capturé le 28/11 · comptes pseudonymisés (<code>compte-A</code>…) · textes masqués · <span style="background:rgba(250,204,21,.3);padding:0 4px;border-radius:3px">surligné</span> = les champs à regarder.</p>
+  </div>
+</div>
+
+<script src="exemples.js"></script>
+<script>
+  // Ce qu'il faut remarquer dans chaque exemple : [explication, champs à surligner, couleur]
+  const LECTURE = {
+    "like créé": ["Un like : record à 3 champs ($type, createdAt, subject). <b>subject.uri</b> = le post liké = did de son auteur + collection + rkey.", ["kind","operation","collection","rkey","subject","uri"], "var(--pink)"],
+    "like supprimé (unlike)": ["Un unlike : <b>ni record, ni cid</b>. Seul le <b>rkey</b> dit quel like disparaît, pas quel post.", ["operation","rkey"], "var(--red)"],
+    "post créé, simple": ["Un post : texte (masqué), langues, date de création côté appli.", ["collection","rkey","langs","createdAt","text"], "var(--sky)"],
+    "post créé avec hashtag (facets)": ["Les hashtags sont dans <b>facets</b> (type <code>…facet#tag</code>), pas à chercher dans le texte.", ["facets","tag"], "var(--sky)"],
+    "post créé en réponse (reply)": ["Une réponse : <b>reply.parent</b> = le post auquel on répond, <b>reply.root</b> = le début du fil.", ["reply","parent","root"], "var(--sky)"],
+    "post créé avec image (embed)": ["Une image n'est pas dans le message : seulement une référence (<b>blob</b>) et sa taille.", ["embed","images","size"], "var(--sky)"],
+    "post supprimé": ["Un delete : le bloc commit s'arrête à operation / collection / rkey. <b>Pas de record, pas de cid.</b>", ["operation","rkey"], "var(--red)"],
+    "repost créé": ["Un repost : comme un like, il pointe vers un post via <b>subject</b>.", ["collection","subject"], "var(--violet)"],
+    "follow créé": ["Un follow : <b>subject</b> = le did du compte suivi (pas un post).", ["collection","subject"], "var(--orange)"],
+    "block créé": ["Un blocage : même forme qu'un follow, <b>subject</b> = le compte bloqué.", ["collection","subject"], "var(--red)"],
+    "profil modifié (update)": ["Le profil : <b>rkey = self</b> (un seul profil par compte), operation = update.", ["operation","collection","rkey"], "var(--teal)"],
+    "identity": ["Un compte a changé de pseudo : pas de bloc commit, un bloc <b>identity</b>.", ["kind","identity"], "var(--sky)"],
+    "account": ["Changement d'état d'un compte. Ici <b>status</b> dit pourquoi (ex. <code>takendown</code> = banni).", ["kind","active","status"], "var(--red)"],
+  };
+
+  // Colore le JSON et surligne les champs demandés
+  function colorer(obj, surligner) {
+    const html = JSON.stringify(obj, null, 2)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?/g, (m, str, deuxPoints, bool) => {
+        if (str && deuxPoints) {
+          const nom = str.slice(1, -1);
+          const k = `<span class="k">${str}</span>`;
+          return (surligner.includes(nom) ? `<mark>${k}</mark>` : k) + deuxPoints;
+        }
+        if (str) return `<span class="s">${str}</span>`;
+        if (bool) return `<span class="b">${m}</span>`;
+        return `<span class="n">${m}</span>`;
+      });
+    return html;
+  }
+
+  function voir(nom) {
+    const [texte, champs, couleur] = LECTURE[nom] || ["", [], "var(--violet)"];
+    document.getElementById("modale-boite").style.setProperty("--c", couleur);
+    document.getElementById("modale-titre").textContent = nom.charAt(0).toUpperCase() + nom.slice(1);
+    document.getElementById("modale-texte").innerHTML = texte;
+    document.getElementById("modale-json").innerHTML = colorer(EXEMPLES[nom], champs);
+    document.getElementById("modale").classList.add("ouverte");
+  }
+  function fermerModale() { document.getElementById("modale").classList.remove("ouverte"); }
+  document.addEventListener("keydown", e => { if (e.key === "Escape") fermerModale(); });
+
+  // Ferme le menu quand on clique ailleurs
+  document.addEventListener("click", e => {
+    const dd = document.getElementById("dd");
+    if (!dd.contains(e.target)) dd.classList.remove("open");
+  });
+</script>
+</body>
+</html>

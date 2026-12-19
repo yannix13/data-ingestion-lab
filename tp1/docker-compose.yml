@@ -1,0 +1,64 @@
+# TP séance 1 — Kafka + Kafka UI + Airflow (fiche « Déployer une ingestion de données »).
+# Copie de la fiche. Seuls écarts, marqués « ÉCART » :
+#   - ports publiés sur 127.0.0.1 seulement (règle du dépôt) ;
+#   - un mem_limit par service (+ heap Java de Kafka sous la limite).
+# Lancer depuis ce dossier : docker compose up -d
+
+services:
+  kafka:
+    image: confluentinc/cp-kafka:7.7.1
+    hostname: kafka
+    container_name: kafka
+    mem_limit: 1g                                   # ÉCART
+    ports:
+      - "127.0.0.1:9092:9092"                       # ÉCART (fiche : "9092:9092")
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:29093"
+      # 3 listeners : 29092 = clients dans Docker, 29093 = controller, 9092 = clients dans WSL
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,OUTSIDE://0.0.0.0:9092"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:29092,OUTSIDE://localhost:9092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,OUTSIDE:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"          # ÉCART : JVM sous le mem_limit (défaut 1G → tué, Exited 137)
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    mem_limit: 512m                                 # ÉCART
+    ports:
+      - "127.0.0.1:8081:8080"                       # ÉCART (fiche : "8081:8080")
+    environment:
+      KAFKA_CLUSTERS_0_NAME: "local"
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka:29092"
+    depends_on:
+      - kafka
+
+  airflow:
+    image: apache/airflow:2.10.5
+    container_name: airflow
+    mem_limit: 3g                                   # ÉCART (standalone = webserver + scheduler + triggerer)
+    ports:
+      - "127.0.0.1:8080:8080"                       # ÉCART (fiche : "8080:8080")
+    environment:
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "true"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - airflow_data:/opt/airflow
+    command: standalone
+
+volumes:
+  kafka_data:
+  airflow_data:

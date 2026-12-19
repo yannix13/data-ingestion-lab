@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M1 — Faire entrer Bluesky dans Kafka · Bluesky × Kafka</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="vendor/atom-one-dark.min.css">
+<script src="vendor/highlight.min.js"></script>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+
+<!-- ===================== NAVBAR ===================== -->
+<nav class="nav">
+  <a class="brand" href="api-exploration.html"><span>Bluesky × Kafka</span></a>
+  <div class="dropdown" id="dd">
+    <button class="dd-btn" onclick="document.getElementById('dd').classList.toggle('open')">Pages ▾</button>
+    <div class="dd-menu">
+      <a href="architecture.html" style="--c:var(--green)"><i></i>Architecture animée</a>
+      <a href="cheminement.html" style="--c:var(--teal)"><i></i>Cheminement</a>
+      <a href="api-exploration.html" style="--c:var(--sky)"><i></i>M0 — API exploration</a>
+      <a href="m1-producer.html" class="actif" style="--c:var(--violet)"><i></i>M1 — Faire entrer Bluesky dans Kafka</a>
+      <a href="dashboard-api.html" style="--c:var(--pink)"><i></i>A2 — Backend du dashboard (api.py)</a>
+      <a href="m2-stockage.html" style="--c:#6366f1"><i></i>M2 — Stocker sans perte ni doublon</a>
+      <a href="m3-lag.html" style="--c:var(--red)"><i></i>M3 — Le lag et plusieurs consumers</a>
+      <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
+      <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+    </div>
+  </div>
+</nav>
+
+<main class="page">
+  <a href="producer.html" class="bandeau-orange">
+    <span><b>Voir <code>producer.py</code> en détail</b> : le script partie par partie</span><span class="btn-detail">ouvrir →</span></a>
+  <h1>M1 — Faire entrer Bluesky dans Kafka</h1>
+  <p class="sous-titre">Le chemin complet : Jetstream → producer → topic brut → consumers. Le producer, le choix des topics, leur config et l’enveloppe standard.</p>
+
+  <!-- ===================== 1. LE CHEMIN ===================== -->
+  <h2><span class="num" style="--c:var(--violet)">1</span>Le chemin d'un événement</h2>
+  <div class="flux">
+    <div class="bloc" style="--c:var(--sky)"><span class="role">La source</span>Jetstream<small>WebSocket, ~440 évts/s</small></div>
+    <div class="fleche">pousse<br>(push)</div>
+    <div class="bloc" style="--c:var(--violet)"><span class="role">Le producer</span>producer.py<small>enveloppe + clé did</small></div>
+    <div class="fleche">produce()</div>
+    <div class="bloc" style="--c:var(--green)"><span class="role">Le topic Kafka</span>bluesky.jetstream.v1<small>6 partitions · 24 h · zstd</small></div>
+    <div class="fleche">pull</div>
+    <div class="bloc" style="--c:var(--pink)"><span class="role">Les consumers</span>nos scripts lecteurs<small>M2, M3, M4…</small></div>
+  </div>
+  <table>
+    <tr><th>Case</th><th>C'est quoi, concrètement</th><th>Où ça tourne</th><th>À qui</th></tr>
+    <tr><td><b style="color:var(--sky)">La source</b></td><td>un serveur de Bluesky qui <b>pousse</b> toutes les actions du réseau (posts, likes, follows…) en JSON, dès qu'elles arrivent</td><td>sur Internet (<code>jetstream2.us-east.bsky.network</code>)</td><td>Bluesky (public, sans clé)</td></tr>
+    <tr><td><b style="color:var(--violet)">Le producer</b></td><td>notre script Python : reçoit chaque message, le met dans l'enveloppe, l'écrit dans Kafka avec la clé <code>did</code></td><td>dans WSL (<code>python bluesky_project/producer/producer.py</code>)</td><td>nous</td></tr>
+    <tr><td><b style="color:var(--green)">Le topic</b></td><td>le journal où Kafka <b>stocke</b> les messages, découpé en 6 partitions, gardés 24 h, qu'ils soient lus ou non</td><td>dans le broker Kafka, le conteneur Docker <code>bluesky-kafka</code> (<code>localhost:9092</code>)</td><td>nous</td></tr>
+    <tr><td><b style="color:var(--pink)">Les consumers</b></td><td>nos futurs scripts qui <b>viennent chercher</b> (pull) les messages du topic, chacun pour son travail : stockage SQLite (M2), stats et alertes (M4), backend de l'app</td><td>dans WSL</td><td>nous (à écrire)</td></tr>
+  </table>
+  <p class="note"><b>Un seul producer</b> : Jetstream est une seule connexion qui envoie tout. Deux producers sur le même flux = chaque événement en double.</p>
+
+  <!-- ===================== 2. UN TOPIC OU PLUSIEURS ===================== -->
+  <h2><span class="num" style="--c:var(--orange)">2</span>Un topic ou un topic par collection ?</h2>
+  <table>
+    <tr><th></th><th>A. Un topic brut</th><th>B. Un topic par collection</th><th>C. Brut, puis découpage ✅</th></tr>
+    <tr><td>Producer</td><td>simple, envoie tout tel quel</td><td>doit <b>router</b> chaque message</td><td>simple</td></tr>
+    <tr><td>Collection inconnue (<code>fm.teal.feed.play</code>…)</td><td>arrive toute seule</td><td>il faut un topic « autres », sinon perdue</td><td>arrive dans le brut</td></tr>
+    <tr><td>Consumer qui ne veut que les posts</td><td>lit aussi 55 % de likes pour rien</td><td>ne lit que les posts</td><td>ne lit que les posts</td></tr>
+    <tr><td>Rétention / partitions par type</td><td>impossible</td><td>possible</td><td>possible</td></tr>
+    <tr><td>Ordre des actions d'un compte (toutes collections)</td><td>gardé</td><td>perdu entre topics</td><td>gardé dans le brut</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--green)"><b>Décision : C.</b> M1 = un topic <b>brut</b> (couche « bronze » : tout, tel que reçu).
+    M4 = un consumer <code>g_routage</code> lit le brut et republie par entité (consumer qui est aussi producer).
+    Note : la convention du cours <code>source.entité.version</code> vise plutôt des noms par entité ; « jetstream » est le nom du flux.</div>
+
+  <!-- ===================== 3. TOUS LES TOPICS PRÉVUS ===================== -->
+  <h2><span class="num" style="--c:var(--green)">3</span>Les topics prévus dans le projet</h2>
+  <table>
+    <tr><th>Topic</th><th>Milestone</th><th>Écrit par</th><th>Contenu</th></tr>
+    <tr><td><code>bluesky.jetstream.v1</code></td><td><span class="pastille" style="--c:var(--violet)">M1</span></td><td>producer.py</td><td>tout le flux, brut, enveloppé</td></tr>
+    <tr><td><code>bluesky.posts.v1</code>, <code>.likes.v1</code>, <code>.reposts.v1</code>, <code>.follows.v1</code>, <code>.autres.v1</code></td><td><span class="pastille" style="--c:var(--green)">M4</span></td><td><code>g_routage</code></td><td>le brut découpé par entité (liste à ajuster)</td></tr>
+    <tr><td><code>bluesky.trending.v1</code></td><td><span class="pastille" style="--c:var(--green)">M4</span></td><td><code>g_stats</code></td><td>posts qui gagnent des likes le plus vite (fenêtre 5 min)</td></tr>
+    <tr><td><code>bluesky.alertes.v1</code></td><td><span class="pastille" style="--c:var(--green)">M4</span></td><td><code>g_alertes</code></td><td>comportements anormaux (ex. 50 follows en 1 min)</td></tr>
+    <tr><td><code>bluesky.jetstream.dlq</code></td><td><span class="pastille" style="--c:var(--red)">M6</span></td><td>les consumers</td><td>messages illisibles (Dead Letter Queue)</td></tr>
+  </table>
+  <p class="note">Total : <b>1 topic en M1</b>, environ <b>9</b> à la fin.</p>
+
+  <!-- ===================== 4. CONFIG DU TOPIC ===================== -->
+  <h2><span class="num" style="--c:var(--sky)">4</span>La config du topic brut</h2>
+  <table>
+    <tr><th>Réglage</th><th>Valeur</th><th>Pourquoi</th></tr>
+    <tr><td>Nom</td><td><code>bluesky.jetstream.v1</code></td><td><code>source.flux.version</code> ; le <code>v1</code> permet un <code>v2</code> si le format change</td></tr>
+    <tr><td>Partitions</td><td><b>6</b></td><td>voir la carte ci-dessous</td></tr>
+    <tr><td>Rétention</td><td>24 h (<code>retention.ms=86400000</code>)</td><td>~15 Go/jour avant compression ; 24 h suffisent pour rejouer, le stockage durable = SQLite (M2)</td></tr>
+    <tr><td>Compression</td><td><code>zstd</code> (côté producer)</td><td>le JSON se compresse très bien (souvent ÷4 à ÷5)</td></tr>
+    <tr><td>Clé</td><td><code>did</code></td><td>toutes les actions d'un compte dans la même partition → lues dans l'ordre (like puis unlike)</td></tr>
+  </table>
+  <div class="grille g2">
+    <details class="carte" style="--c:var(--sky)"><summary>Pourquoi 6 partitions ?</summary>
+      <div>On dimensionne selon deux besoins :
+        <table>
+          <tr><td><b>Débit</b></td><td>440 évts/s × 570 o ≈ <b>250 Ko/s</b>. Une partition encaisse plusieurs Mo/s → <b>1 suffirait</b>.</td></tr>
+          <tr><td><b>Parallélisme</b></td><td>le goulot sera le <b>consumer</b> (SQLite, appels à l'annuaire pour les pseudos). Dans un groupe : consumers actifs ≤ partitions.</td></tr>
+        </table>
+        6 plutôt que 3 (le conseil du cours) : marge pour le labo de scaling (M3) ; 6 se divise par 1, 2, 3, 6 → répartition égale.
+      </div></details>
+    <details class="carte" style="--c:var(--red)"><summary>Changer le nombre ensuite ?</summary>
+      <div><b>Réduire : impossible</b> (il faut un nouveau topic). <b>Augmenter : possible</b>
+        (<code>kafka-topics --alter --partitions 12</code>) mais la partition vaut <code>hash(did) % nombre</code> :
+        un compte peut changer de partition → ses anciens et nouveaux messages lus par deux consumers en parallèle → <b>ordre par compte cassé</b> au moment de la bascule.</div></details>
+  </div>
+
+  <!-- ===================== 5. ENVELOPPE ===================== -->
+  <h2><span class="num" style="--c:var(--pink)">5</span>L'enveloppe de chaque message</h2>
+  <div class="grille g2">
+    <pre class="json language-json">{
+  "event_id":   "sha256(did|collection|rkey|rev)",
+  "event_type": "app.bsky.feed.like.create",
+  "event_time": "2026-11-30T14:02:11.483912+00:00",
+  "source":     "bluesky-jetstream",
+  "version":    "1.0",
+  "payload":    { …le message Jetstream complet… }
+}</pre>
+    <table>
+      <tr><th>Champ</th><th>Valeur pour nous</th></tr>
+      <tr><td><code>event_id</code></td><td>commit : <code>did|collection|rkey|rev</code> ; identity / account : <code>did|kind|time_us</code> (détail : page API exploration, section 9)</td></tr>
+      <tr><td><code>event_type</code></td><td><code>collection.operation</code>, ou le <code>kind</code></td></tr>
+      <tr><td><code>event_time</code></td><td><code>time_us</code> (horloge Jetstream), pas <code>createdAt</code></td></tr>
+      <tr><td><code>source</code></td><td><code>bluesky-jetstream</code></td></tr>
+      <tr><td><code>version</code></td><td><code>1.0</code> (forme du payload, versioning en M6)</td></tr>
+      <tr><td><code>payload</code></td><td>le message brut, texte compris</td></tr>
+    </table>
+  </div>
+  <p class="note">L'enveloppe = les mêmes champs en haut de <b>tous</b> les messages, quelle que soit la source : un consumer trouve toujours l'id, la date et la version sans connaître le format de Bluesky.</p>
+</main>
+
+<script>
+  document.addEventListener("click", e => {
+    const dd = document.getElementById("dd");
+    if (!dd.contains(e.target)) dd.classList.remove("open");
+  });
+</script>
+<script>document.querySelectorAll('pre[class*="language-"]').forEach(el => hljs.highlightElement(el));</script>
+</body>
+</html>

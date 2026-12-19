@@ -1,0 +1,163 @@
+/* Feuille de style commune à toutes les pages du mini-site du projet Bluesky × Kafka */
+:root{
+  --txt:#1f2937; --muted:#6b7280; --line:#e5e7eb; --soft:#f8fafc;
+  --sky:#0ea5e9; --violet:#8b5cf6; --pink:#ec4899; --orange:#f97316; --green:#10b981; --yellow:#eab308; --red:#ef4444; --teal:#14b8a6;
+}
+*{box-sizing:border-box}
+body{margin:0;background-color:#f4f5f7;
+     background-image:linear-gradient(rgba(15,23,42,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(15,23,42,.045) 1px,transparent 1px);
+     background-size:28px 28px;color:var(--txt);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+code{background:#f1f5f9;border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:.86em;color:#0f172a}
+
+/* ---------- Navbar ---------- */
+.nav{position:sticky;top:0;z-index:20;height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;
+     background:rgba(244,245,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.brand{font-weight:800;letter-spacing:-.01em;text-decoration:none;color:var(--txt)}
+.brand span{background:linear-gradient(90deg,var(--sky),var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent}
+.dropdown{position:relative}
+.dd-btn{font:inherit;font-weight:600;font-size:.92rem;background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 14px;cursor:pointer;display:flex;gap:8px;align-items:center}
+.dd-btn:hover{border-color:var(--violet);color:var(--violet)}
+.dd-menu{display:none;position:absolute;right:0;top:44px;min-width:330px;background:#fff;border:1px solid var(--line);border-radius:14px;
+         box-shadow:0 12px 32px -12px rgba(15,23,42,.25);padding:8px}
+.dropdown.open .dd-menu{display:block}
+.dd-menu a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;text-decoration:none;color:var(--txt);font-weight:600;font-size:.92rem}
+.dd-menu a:hover{background:var(--soft)}
+.dd-menu a.actif{background:#f5f3ff;color:var(--violet)}
+.dd-menu a i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+
+/* ---------- Mise en page ---------- */
+.page{max-width:1040px;margin:0 auto;padding:34px 22px 90px}
+h1{font-size:2rem;margin:0 0 4px;letter-spacing:-.02em}
+.sous-titre{color:var(--muted);margin:0 0 28px}
+h2{font-size:1.3rem;margin:46px 0 12px;display:flex;align-items:center;gap:10px}
+h2 .num{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:#fff;font-size:.9rem;background:var(--c)}
+.note{color:var(--muted);font-size:.92rem}
+
+.grille{display:grid;gap:14px;align-items:start}
+.g2{grid-template-columns:repeat(2,1fr)} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)}
+@media (max-width:780px){.g2,.g3,.g4{grid-template-columns:1fr}}
+
+.carte{border:1px solid var(--line);border-top:4px solid var(--c,var(--sky));border-radius:14px;padding:14px 16px;background:#fff}
+.carte h3{margin:0 0 4px;font-size:1rem}
+.chiffre{font-size:1.7rem;font-weight:800;color:var(--c)}
+
+/* Cartes dépliables (clic pour le détail) */
+details.carte{cursor:pointer}
+details.carte summary{list-style:none;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+details.carte summary::after{content:"+";font-size:1.2rem;color:var(--c);transition:transform .2s}
+details.carte[open] summary::after{transform:rotate(45deg)}
+details.carte > div{margin-top:8px;cursor:default}
+
+/* Boîtes imbriquées (anatomie d'un message) */
+.etage{border:2px solid var(--c);border-radius:14px;padding:12px 14px;margin-top:10px;background:color-mix(in srgb,var(--c) 6%,#fff)}
+.etage > .etiquette{display:inline-block;font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#fff;background:var(--c);
+       border-radius:6px;padding:2px 8px;margin-bottom:6px}
+.champ{display:grid;grid-template-columns:120px 1fr;gap:10px;padding:4px 0;border-bottom:1px dashed color-mix(in srgb,var(--c) 30%,#fff)}
+.champ:last-of-type{border-bottom:0}
+.champ > b{font-family:ui-monospace,monospace;color:var(--c)}
+
+/* Flux horizontal (schéma) */
+.flux{display:flex;align-items:center;gap:0;flex-wrap:wrap;margin:8px 0}
+.bloc{border:2px solid var(--c);border-radius:12px;padding:8px 14px;background:#fff;text-align:center;font-weight:700}
+.bloc small{display:block;font-weight:500;color:var(--muted)}
+.fleche{flex:0 0 auto;padding:0 8px;color:var(--muted);font-weight:700;text-align:center;font-size:.8rem}
+.fleche::after{content:"";display:block;width:60px;height:2px;margin:3px auto 0;background:linear-gradient(90deg,var(--line),var(--violet))}
+
+table{border-collapse:collapse;width:100%;font-size:.93rem;background:#fff}
+th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.pastille{display:inline-block;font-size:.78rem;font-weight:700;border-radius:99px;padding:1px 9px;color:#fff;background:var(--c)}
+.barre{height:10px;border-radius:5px;background:var(--c);display:inline-block;vertical-align:middle;margin-right:8px}
+
+.alerte{border-left:4px solid var(--c);background:color-mix(in srgb,var(--c) 7%,#fff);border-radius:10px;padding:12px 16px;margin:10px 0}
+.statut{font-size:.75rem;font-weight:800;border-radius:6px;padding:2px 8px}
+.s-ok{background:#d1fae5;color:#047857} .s-avoir{background:#fef3c7;color:#a16207}
+
+/* ---------- Boutons « exemple » et modale JSON ---------- */
+.voir{font:inherit;font-size:.78rem;font-weight:700;cursor:pointer;border:1px solid var(--c,var(--violet));color:var(--c,var(--violet));background:#fff;
+      border-radius:8px;padding:2px 9px;margin:2px 4px 2px 0;font-family:ui-monospace,monospace;transition:all .15s}
+.voir:hover{background:var(--c,var(--violet));color:#fff}
+.boutons{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+.modale{position:fixed;inset:0;z-index:50;background:rgba(15,23,42,.45);backdrop-filter:blur(3px);display:none;align-items:flex-start;justify-content:center;padding:50px 16px;overflow:auto}
+.modale.ouverte{display:flex}
+.modale-boite{background:#fff;border-radius:18px;max-width:820px;width:100%;border-top:6px solid var(--c,var(--violet));box-shadow:0 30px 60px -20px rgba(15,23,42,.4);padding:20px 24px;position:relative}
+.modale-boite h3{margin:0 0 4px;font-size:1.15rem}
+.fermer{position:absolute;right:14px;top:10px;border:0;background:none;font-size:1.6rem;color:var(--muted);cursor:pointer}
+.json{background:#0f172a;color:#e2e8f0;border-radius:12px;padding:14px 16px;font:13px/1.55 ui-monospace,monospace;overflow:auto;max-height:60vh;margin:12px 0 0;white-space:pre}
+.json .k{color:#7dd3fc} .json .s{color:#fda4af} .json .n{color:#fcd34d} .json .b{color:#c4b5fd}
+.json mark{background:rgba(250,204,21,.25);color:inherit;border-radius:3px;outline:1px solid rgba(250,204,21,.6)}
+.bloc .role{display:block;font-size:.68rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--c);margin-bottom:2px}
+
+/* ---------- Liens en forme de bouton (navigation entre pages) ---------- */
+.lien-btn{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:.88rem;text-decoration:none;color:var(--c);
+          background:color-mix(in srgb,var(--c) 10%,#fff);border:1px solid color-mix(in srgb,var(--c) 40%,#fff);border-radius:10px;padding:6px 14px;transition:all .15s}
+.lien-btn:hover{background:var(--c);color:#fff;border-color:var(--c)}
+
+/* coloration syntaxique (highlight.js, thème atom-one-dark) : on garde notre fond */
+.json.hljs{background:#0f172a;color:#e2e8f0;padding:14px 16px}
+.modale-boite pre.hljs{background:#0f172a;padding:12px 14px}
+
+/* ---------- Cards cliquables + modale « ligne du script » ---------- */
+.cliquable{cursor:pointer;transition:transform .12s,box-shadow .12s}
+.bloc.cliquable:hover{transform:translateY(-2px);box-shadow:0 6px 16px -6px color-mix(in srgb,var(--c) 60%,transparent)}
+.fleche.cliquable:hover{color:var(--violet)}
+.code-l{padding:10px 0 !important}
+.code-l .ln{display:flex;padding:0 14px 0 0}
+.code-l .num-l{flex:0 0 44px;text-align:right;padding-right:12px;color:#64748b;user-select:none}
+.code-l .ln.hl{background:rgba(250,204,21,.16);box-shadow:inset 3px 0 0 #facc15}
+.code-l .ln.hl .num-l{color:#facc15;font-weight:700}
+
+/* ---------- Ligne de tableau mise en évidence + cliquable (ouvre une modale) ---------- */
+tr.ligne-cle{cursor:pointer;background:#fff7ed;box-shadow:inset 4px 0 0 var(--orange);transition:background .15s}
+tr.ligne-cle:hover{background:#ffedd5}
+tr.ligne-cle td:first-child code{background:#fed7aa;color:#9a3412}
+.btn-detail{display:inline-block;margin-left:6px;font-size:.78rem;font-weight:700;color:#fff;background:var(--orange);border-radius:6px;padding:1px 8px;white-space:nowrap}
+.modale-boite h4{margin:18px 0 6px;font-size:.98rem}
+
+/* ---------- Grandes parties repliables (replier.js) ---------- */
+h2.partie-titre{cursor:pointer;user-select:none;border-radius:10px;padding:4px 8px;margin-left:-8px;transition:background .15s}
+h2.partie-titre:hover{background:#f1f5f9}
+h2.partie-titre .chevron{margin-left:auto;padding-left:12px;font-size:.9em;color:var(--muted);transition:transform .2s}
+h2.partie-titre.replie .chevron{transform:rotate(-90deg)}
+h2.partie-titre.replie + .partie-corps{display:none}
+.barre-replier{display:flex;gap:8px;justify-content:flex-end;margin:10px 0 -6px}
+.barre-replier button{font:inherit;font-size:.8rem;font-weight:700;cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:8px;padding:3px 10px}
+.barre-replier button:hover{border-color:var(--violet);color:var(--violet)}
+/* Bandeau-lien orange (même effet que tr.ligne-cle) */
+.bandeau-orange{display:flex;justify-content:space-between;align-items:center;gap:12px;text-decoration:none;color:inherit;margin:0 0 18px;
+  background:#fff7ed;border:1px solid #fed7aa;box-shadow:inset 4px 0 0 var(--orange);border-radius:10px;padding:12px 16px;transition:background .15s}
+.bandeau-orange:hover{background:#ffedd5}
+.bandeau-orange code{background:#fed7aa;color:#9a3412}
+.dd-menu a{white-space:nowrap}
+
+/* ligne surlignée en orange dans un snippet (pre[data-hl]) */
+.ligne-hl{display:inline-block;width:100%;background:rgba(249,115,22,.28);box-shadow:inset 3px 0 0 #f97316;border-radius:3px}
+
+/* ---------- Page « Cheminement » : cards reliées de haut en bas ---------- */
+.legende{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 26px}
+.lignage{display:flex;flex-direction:column;align-items:center}
+/* chaque étape a sa couleur (--c, posée dans le HTML), son emoji, et la largeur de son contenu */
+.etape{position:relative;width:fit-content;max-width:100%;border:2px solid var(--c);border-radius:18px;padding:16px 20px 16px 20px;
+       background:linear-gradient(135deg,color-mix(in srgb,var(--c) 12%,#fff) 0%,#fff 55%);
+       box-shadow:0 10px 24px -16px color-mix(in srgb,var(--c) 70%,#000)}
+.etape.afaire{border-style:dashed;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 6%,#fff) 0%,#fff 55%)}
+.etape.suite{max-width:640px}
+.etape-emoji{position:absolute;top:-20px;left:-20px;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-size:1.5rem;
+             background:#fff;border:2px solid var(--c);box-shadow:0 4px 10px -4px rgba(15,23,42,.3)}
+.etape-tete{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-left:18px}
+.etape-tete b{font-size:1.08rem;margin-right:4px;color:color-mix(in srgb,var(--c) 75%,#0f172a)}
+.etape-num{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:var(--c);color:#fff;font-weight:800;font-size:.85rem}
+.etape .date{color:var(--muted);font-size:.82rem;margin-left:6px}
+.etape .pourquoi{margin:8px 0 0;color:#334155;max-width:720px}
+.etape pre.json{margin:10px 0 0}
+.etape .btn-detail{display:inline-block;margin:12px 0 0;padding:4px 12px;font-size:.85rem;text-decoration:none;border:0;cursor:pointer;font:inherit;font-weight:700;background:var(--c)}
+.etape table.mini{margin:8px 0 0;font-size:.9rem;width:auto}
+/* le lien entre deux cards : un trait vertical terminé par une flèche */
+.lien{width:3px;height:44px;background:#94a3b8;position:relative;margin-bottom:14px}
+.lien::after{content:"";position:absolute;left:50%;bottom:-8px;transform:translateX(-50%);
+             border-left:8px solid transparent;border-right:8px solid transparent;border-top:9px solid #94a3b8}
+.badge{font-size:.75rem;font-weight:800;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.badge.fait{background:#d1fae5;color:#047857} .badge.pret{background:#ffedd5;color:#c2410c} .badge.afaire{background:#f1f5f9;color:#64748b}
+.tag{font-size:.72rem;font-weight:700;border-radius:6px;padding:1px 8px;border:1px solid}
+.t-term{color:#0f172a;border-color:#94a3b8;background:#f8fafc} .t-yaml{color:#b45309;border-color:#fcd34d;background:#fffbeb}
+.t-py{color:#1d4ed8;border-color:#93c5fd;background:#eff6ff} .t-dec{color:#7c3aed;border-color:#c4b5fd;background:#f5f3ff}

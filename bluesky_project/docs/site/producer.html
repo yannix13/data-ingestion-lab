@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>producer.py en détail · Bluesky × Kafka</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="vendor/atom-one-dark.min.css">
+<script src="vendor/highlight.min.js"></script>
+<style>
+  .json{max-height:none}
+  .plan a{color:inherit;text-decoration:none;border-bottom:1px dashed var(--muted)}
+  .plan a:hover{color:var(--violet)}
+  h3{margin:26px 0 6px;font-size:1.05rem}
+</style>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+
+<!-- ===================== NAVBAR ===================== -->
+<nav class="nav">
+  <a class="brand" href="api-exploration.html"><span>Bluesky × Kafka</span></a>
+  <div class="dropdown" id="dd">
+    <button class="dd-btn" onclick="document.getElementById('dd').classList.toggle('open')">Pages ▾</button>
+    <div class="dd-menu">
+      <a href="architecture.html" style="--c:var(--green)"><i></i>Architecture animée</a>
+      <a href="cheminement.html" style="--c:var(--teal)"><i></i>Cheminement</a>
+      <a href="api-exploration.html" style="--c:var(--sky)"><i></i>M0 — API exploration</a>
+      <a href="m1-producer.html" style="--c:var(--violet)"><i></i>M1 — Faire entrer Bluesky dans Kafka</a>
+      <a href="dashboard-api.html" style="--c:var(--pink)"><i></i>A2 — Backend du dashboard (api.py)</a>
+      <a href="m2-stockage.html" style="--c:#6366f1"><i></i>M2 — Stocker sans perte ni doublon</a>
+      <a href="m3-lag.html" style="--c:var(--red)"><i></i>M3 — Le lag et plusieurs consumers</a>
+      <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
+      <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+    </div>
+  </div>
+</nav>
+
+<main class="page">
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin:0 0 16px">
+    <a href="m1-producer.html" class="lien-btn" style="--c:var(--violet)">← M1 — Faire entrer Bluesky dans Kafka</a>
+    <a href="architecture.html" class="lien-btn" style="--c:var(--green)">Architecture animée</a>
+  </div>
+  <h1><code style="font-size:.9em">producer.py</code> en détail</h1>
+  <p class="sous-titre">Le script <code>bluesky_project/producer/producer.py</code>, partie par partie. Statut : écrit, lu en entier, pas encore lancé.</p>
+
+  <!-- ===================== PLAN ===================== -->
+  <h2><span class="num" style="--c:var(--violet)">0</span>Le plan du script</h2>
+  <table class="plan">
+    <tr><th>#</th><th>Partie</th><th>Ce que ça fait</th><th>Lu ensemble</th></tr>
+    <tr><td>1</td><td><a href="#p1">Config du producer</a></td><td>crée le client Kafka et ses réglages</td><td><span class="statut s-ok">oui</span></td></tr>
+    <tr><td>2</td><td><a href="#p2">Compteurs + callback</a></td><td>stats affichées toutes les 5 s</td><td><span class="statut s-ok">oui</span></td></tr>
+    <tr><td>3</td><td><a href="#p3">L'enveloppe</a></td><td>event_id + emballage standard</td><td><span class="statut s-ok">oui</span></td></tr>
+    <tr><td>4</td><td><a href="#p4">Le pont vers Kafka</a></td><td><code>produce()</code>, file pleine, <code>poll(0)</code></td><td><span class="statut s-ok">oui</span></td></tr>
+    <tr><td>5</td><td><a href="#p5">La boucle</a></td><td>écoute Jetstream, reconnexion avec cursor</td><td><span class="statut s-ok">oui</span></td></tr>
+    <tr><td>6</td><td><a href="#p6">Le démarrage</a></td><td>vérifie le topic, <code>flush()</code> à l'arrêt</td><td><span class="statut s-ok">oui</span></td></tr>
+  </table>
+  <h3>Le chemin d'un message dans le script</h3>
+  <div class="alerte" style="--c:var(--orange);margin:0 0 8px"><b>En une phrase :</b> une boucle récupère sans cesse les nouveaux messages bruts de la source et les met dans une enveloppe, avec un <code>event_id</code> et d'autres infos.
+    Chaque message est ensuite envoyé au broker, dans un <b>topic</b> choisi, avec une <b>key</b> qui détermine dans quelle <b>partition</b> il va atterrir.
+    Chez nous la key est le <code>did</code> : <b>un compte Bluesky ira toujours dans la même partition</b>, donc ses actions restent dans l'ordre.
+    <pre class="json language-python" style="margin:10px 0 0">producer.produce(TOPIC, key=e["did"], value=valeur, callback=on_delivery)</pre></div>
+  <p class="note" style="margin:0">Clique sur une case (ou une flèche) pour voir la ligne correspondante dans <code>producer.py</code>.</p>
+  <div class="flux" style="margin-top:8px;align-items:stretch;flex-wrap:nowrap;font-size:.9rem">
+    <div style="border:2px dashed var(--sky);border-radius:14px;padding:22px 10px 10px;position:relative;display:flex;align-items:center;background:#f0f9ff">
+      <span style="position:absolute;top:-11px;left:12px;background:var(--sky);color:#fff;font-size:.72rem;font-weight:800;border-radius:6px;padding:1px 8px;white-space:nowrap">5. DANS LA BOUCLE</span>
+      <div class="bloc cliquable" style="--c:var(--sky)" onclick="ouvrirCode('recv')">ws.recv()<small>texte JSON</small></div>
+      <div class="fleche cliquable" onclick="ouvrirCode('loads')">json.loads</div>
+      <div class="bloc cliquable" style="--c:var(--sky)" onclick="ouvrirCode('loads')">dict <code>e</code><small>en Python</small></div>
+    </div>
+    <div class="fleche cliquable" style="align-self:center" onclick="ouvrirCode('envoyer')">envoyer(e)</div>
+    <div style="border:2px dashed var(--violet);border-radius:14px;padding:22px 10px 10px;position:relative;display:flex;align-items:center;background:#faf5ff">
+      <span style="position:absolute;top:-11px;left:12px;background:var(--violet);color:#fff;font-size:.72rem;font-weight:800;border-radius:6px;padding:1px 8px">4. DANS envoyer(e)</span>
+      <div class="bloc cliquable" style="--c:var(--pink)" onclick="ouvrirCode('envelopper')"><span class="role">3. enveloppe</span>envelopper(e)<small>+ calculer_event_id</small></div>
+      <div class="fleche">rend</div>
+      <div class="bloc cliquable" style="--c:var(--violet)" onclick="ouvrirCode('dumps')">json.dumps<small>dict → texte</small></div>
+    </div>
+    <div class="fleche cliquable" style="align-self:center" onclick="ouvrirCode('produce')">produce()<br>clé = did</div>
+    <div class="bloc cliquable" style="--c:var(--green);align-self:center" onclick="ouvrirCode('kafka')"><span class="role">Kafka</span>bluesky.jetstream.v1</div>
+  </div>
+  <table style="margin-top:12px">
+    <tr><th>Étape</th><th>Où</th><th>La donnée devient</th></tr>
+    <tr><td>1. <code>brut = await ws.recv()</code></td><td>la boucle</td><td>un <b>texte</b> JSON, tel que Jetstream l'envoie</td></tr>
+    <tr><td>2. <code>e = json.loads(brut)</code></td><td>la boucle</td><td>un <b>dict</b> Python (on peut lire <code>e["did"]</code>)</td></tr>
+    <tr><td>3. <code>envoyer(e)</code></td><td>la boucle</td><td>la boucle passe la main à <code>envoyer</code></td></tr>
+    <tr><td>4. <code>envelopper(e)</code></td><td>dans <code>envoyer</code></td><td>un <b>dict enveloppe</b> (event_id, event_type… + payload = <code>e</code>), <b>rendu</b> à <code>envoyer</code></td></tr>
+    <tr><td>5. <code>json.dumps(...)</code></td><td>dans <code>envoyer</code></td><td>de nouveau un <b>texte</b> : Kafka ne stocke que des octets</td></tr>
+    <tr><td>6. <code>producer.produce(...)</code></td><td>dans <code>envoyer</code></td><td>un message dans la file locale, puis dans le topic</td></tr>
+  </table>
+
+  <!-- ===================== 1. CONFIG ===================== -->
+  <h2 id="p1"><span class="num" style="--c:var(--sky)">1</span>La config du producer</h2>
+  <pre class="json language-python" data-hl="enable.idempotence">producer = Producer({
+    "bootstrap.servers": "localhost:9092",
+    "partitioner": "murmur2_random",
+    "enable.idempotence": True,
+    "compression.type": "zstd",
+})</pre>
+  <table>
+    <tr><th>Réglage</th><th>Rôle</th></tr>
+    <tr><td><code>bootstrap.servers</code></td><td>l'adresse du broker à contacter en premier (<code>bluesky-kafka</code>, publié sur <code>127.0.0.1:9092</code>)</td></tr>
+    <tr><td><code>partitioner</code></td><td>même hachage des clés que les clients Java : une même clé va dans la même partition, quel que soit le client</td></tr>
+    <tr class="ligne-cle" onclick="ouvrirInfo('info-idem')" title="Cliquer pour le détail"><td><code>enable.idempotence</code></td><td>quand le producer <b>renvoie</b> un message que le broker a <b>déjà écrit</b>, le broker le reconnaît (il a stocké <b>producerId + numéro de séquence</b>) et du coup il ne l'écrit pas deux fois.
+      <span class="btn-detail">🔍 comment ça marche →</span></td></tr>
+    <tr><td><code>compression.type</code></td><td>les paquets sont compressés avant l'envoi ; le broker les stocke tels quels</td></tr>
+  </table>
+  <p class="note"><code>linger.ms</code> et <code>batch.size</code> restent par défaut : on les règle en M5.</p>
+
+  <!-- ===================== 2. COMPTEURS ===================== -->
+  <h2 id="p2"><span class="num" style="--c:var(--orange)">2</span>Les compteurs et le callback</h2>
+  <pre class="json language-python">stats = {"recus": 0, "livres": 0, "erreurs": 0, "illisibles": 0}
+par_partition = Counter()
+
+def on_delivery(err, msg):
+    if err:
+        stats["erreurs"] += 1
+        print(f"ÉCHEC  clé={msg.key().decode()}  erreur={err}")
+    else:
+        stats["livres"] += 1
+        par_partition[msg.partition()] += 1</pre>
+  <p>Du code à nous, pour <b>voir</b> ce qui se passe. <code>on_delivery</code> est appelée <b>plus tard</b>, quand le broker a confirmé (ou refusé) un message,
+    et seulement pendant un <code>producer.poll()</code> ou un <code>flush()</code>. <code>par_partition</code> compte les messages livrés par partition : on vérifie que la clé <code>did</code> répartit bien.</p>
+
+  <!-- ===================== 3. ENVELOPPE ===================== -->
+  <h2 id="p3"><span class="num" style="--c:var(--pink)">3</span>L'enveloppe</h2>
+
+  <h3>3a. <code>calculer_event_id(e)</code> : à quoi elle sert</h3>
+  <p>Donner à chaque événement un <b>numéro d'identité</b> calculé depuis son contenu, pour que le consumer repère les <b>doublons</b>.</p>
+  <div class="grille g2">
+    <div class="carte" style="--c:var(--red)"><b>Comment naît un doublon</b>
+      <ol style="margin:6px 0 0;padding-left:20px">
+        <li>alice like un post → Jetstream → producer → Kafka</li>
+        <li>la connexion coupe, le producer se reconnecte avec <code>cursor</code> −2 s</li>
+        <li>Jetstream <b>renvoie</b> les 2 dernières secondes, dont le like d'alice</li>
+        <li>le like d'alice est <b>2 fois</b> dans le topic</li>
+      </ol></div>
+    <div class="carte" style="--c:var(--green)"><b>Ce que fait l'id</b>
+      <pre class="json" style="margin-top:6px">1re fois          → "9f3a1c…"
+même msg renvoyé  → "9f3a1c…"   identique
+un autre like     → "b72e04…"   différent</pre>
+      En M2, le consumer : <code>INSERT … ON CONFLICT (event_id) DO NOTHING</code> → le 2e passage n'écrit rien.
+      Même principe que Vélib (<code>station_id + last_reported</code>).</div>
+  </div>
+
+  <h3>Qui détecte le doublon ?</h3>
+  <table>
+    <tr><th>Étape</th><th>Rôle</th></tr>
+    <tr><td>Source (Jetstream)</td><td>envoie chaque événement <b>une fois</b> ; le renvoie seulement si on le demande (<code>?cursor=</code>)</td></tr>
+    <tr><td>Producer</td><td><b>ne vérifie rien</b>, transmet tout ; calcule juste l'id (même message → même id)</td></tr>
+    <tr><td>Consumer (M2)</td><td><b>le seul qui écarte</b> le doublon, grâce à <code>event_id</code></td></tr>
+  </table>
+  <p class="note">Pourquoi pas dans le producer : il devrait se souvenir de ~26 millions d'ids par jour (perdus s'il redémarre), et d'autres doublons naissent après lui
+    (consumer qui plante avant son commit). Filtrer à la fin couvre toutes les causes.</p>
+
+  <h3>3a. Le code, ligne par ligne</h3>
+  <pre class="json language-python">def calculer_event_id(e):
+    c = e.get("commit")
+    if c:
+        base = f"{e['did']}|{c['collection']}|{c['rkey']}|{c['rev']}"
+    else:
+        base = f"{e['did']}|{e.get('kind')}|{e['time_us']}"
+    return hashlib.sha256(base.encode()).hexdigest()</pre>
+  <div class="grille g2">
+    <div><b>Ce qui arrive dans <code>e</code></b> : un message Jetstream déjà converti en dict (par <code>json.loads</code>, dans la boucle).
+      <pre class="json language-python">e = {
+    "did": "did:plc:alice123",
+    "time_us": 1764500000123456,
+    "kind": "commit",
+    "commit": {
+        "rev": "3lmnxyz",
+        "operation": "create",
+        "collection": "app.bsky.feed.like",
+        "rkey": "3kx2abc",
+        "record": { ... },
+        "cid": "bafy..."
+    }
+}</pre></div>
+    <div><b>La ligne <code>base = f"..."</code> décomposée</b>
+      <table>
+        <tr><th>Morceau</th><th>Valeur</th></tr>
+        <tr><td><code>e['did']</code></td><td><code>did:plc:alice123</code></td></tr>
+        <tr><td><code>c['collection']</code></td><td><code>app.bsky.feed.like</code></td></tr>
+        <tr><td><code>c['rkey']</code></td><td><code>3kx2abc</code></td></tr>
+        <tr><td><code>c['rev']</code></td><td><code>3lmnxyz</code></td></tr>
+      </table>
+      <pre class="json language-python"># équivalent en plusieurs lignes
+did        = e["did"]
+collection = c["collection"]
+rkey       = c["rkey"]
+rev        = c["rev"]
+base = did + "|" + collection + "|" + rkey + "|" + rev
+# → "did:plc:alice123|app.bsky.feed.like|3kx2abc|3lmnxyz"</pre></div>
+  </div>
+  <table>
+    <tr><th>Détail</th><th>Pourquoi</th></tr>
+    <tr><td><code>e.get("commit")</code></td><td><code>identity</code> et <code>account</code> n'ont pas de commit : <code>e["commit"]</code> planterait (<code>KeyError</code>), <code>.get()</code> renvoie <code>None</code></td></tr>
+    <tr><td>le <code>else</code></td><td>formule de secours sans commit : <code>did|kind|time_us</code></td></tr>
+    <tr><td>les <code>|</code></td><td>sans séparateur, <code>"ab"+"c"</code> et <code>"a"+"bc"</code> donneraient le même texte</td></tr>
+    <tr><td><code>.encode()</code></td><td>texte → octets (<code>sha256</code> ne prend que des octets)</td></tr>
+    <tr><td><code>.hexdigest()</code></td><td>l'empreinte en 64 caractères : longueur fixe, pratique comme clé primaire</td></tr>
+  </table>
+  <p class="note">Pourquoi ces 4 morceaux et pas moins : voir <a href="api-exploration.html">M0 — API exploration</a>, section 9 (« Pourquoi l'event_id a 4 morceaux »).</p>
+
+  <h3>3b. <code>envelopper(e)</code></h3>
+  <pre class="json language-python">def envelopper(e):
+    c = e.get("commit")
+    t = e["time_us"]
+    return {
+        "event_id": calculer_event_id(e),
+        "event_type": f"{c['collection']}.{c['operation']}" if c else e.get("kind"),
+        "event_time": datetime.fromtimestamp(t // 1_000_000, tz=timezone.utc).replace(microsecond=t % 1_000_000).isoformat(),
+        "source": SOURCE,
+        "version": VERSION,
+        "payload": e,
+    }</pre>
+  <table>
+    <tr><th>Champ</th><th>Valeur pour le like d'alice</th></tr>
+    <tr><td><code>event_id</code></td><td><code>"9f3a1c…"</code></td></tr>
+    <tr><td><code>event_type</code></td><td><code>"app.bsky.feed.like.create"</code> (ou <code>"account"</code> sans commit)</td></tr>
+    <tr><td><code>event_time</code></td><td><code>time_us</code> converti en date ISO, découpé en secondes + microsecondes pour ne pas perdre de précision dans un float</td></tr>
+    <tr><td><code>source</code>, <code>version</code></td><td><code>"bluesky-jetstream"</code>, <code>"1.0"</code></td></tr>
+    <tr><td><code>payload</code></td><td>le message brut complet, texte compris</td></tr>
+  </table>
+
+  <!-- ===================== 4. PONT ===================== -->
+  <h2 id="p4"><span class="num" style="--c:var(--violet)">4</span>Le pont vers Kafka</h2>
+  <pre class="json language-python">def envoyer(e):
+    valeur = json.dumps(envelopper(e))
+    while True:
+        try:
+            producer.produce(TOPIC, key=e["did"], value=valeur, callback=on_delivery)
+            break
+        except BufferError:
+            producer.poll(0.5)
+    producer.poll(0)</pre>
+
+  <h3>4a. Deux mots d'abord : processus et thread</h3>
+  <table>
+    <tr><th>Mot</th><th>Définition</th></tr>
+    <tr><td><b>Processus</b></td><td>un programme en cours d'exécution, avec sa propre mémoire (RAM). Notre script = 1 processus.</td></tr>
+    <tr><td><b>Thread</b></td><td>un fil d'exécution <b>à l'intérieur</b> d'un processus. Plusieurs threads tournent en même temps et partagent la RAM du processus. Le processus meurt → tous ses threads meurent.</td></tr>
+  </table>
+  <p><code>confluent-kafka</code> est une couche Python au-dessus de <b>librdkafka</b> (bibliothèque en C), chargée <b>dans</b> notre processus.
+    À <code>Producer(...)</code>, elle démarre ses propres threads. Mesuré en listant les threads du processus :</p>
+  <pre class="json">avant Producer() : ['python']
+après Producer() : ['python', 'rdk:main', 'rdk:broker-1', 'rdk:broker1']</pre>
+  <table>
+    <tr><th>Thread</th><th>Rôle</th></tr>
+    <tr><td><code>python</code></td><td>notre code : la boucle, <code>produce()</code>, <code>poll()</code></td></tr>
+    <tr><td><code>rdk:main</code></td><td>gestion interne : minuteries, délais d'expiration</td></tr>
+    <tr><td><code>rdk:broker1</code></td><td>la connexion au broker n°1 (<code>bluesky-kafka</code>) : <b>c'est lui qui envoie les paquets</b></td></tr>
+    <tr><td><code>rdk:broker-1</code></td><td>la connexion de démarrage, vers <code>bootstrap.servers</code></td></tr>
+  </table>
+  <div class="flux" style="flex-wrap:nowrap;font-size:.9rem;align-items:center">
+    <div style="border:2px dashed var(--violet);border-radius:14px;padding:22px 10px 10px;position:relative;display:flex;align-items:center;background:#faf5ff">
+      <span style="position:absolute;top:-11px;left:12px;background:var(--violet);color:#fff;font-size:.72rem;font-weight:800;border-radius:6px;padding:1px 8px">PROCESSUS PYTHON (notre script)</span>
+      <div class="bloc" style="--c:var(--sky)"><span class="role">thread python</span>produce()</div>
+      <div class="fleche">dépose</div>
+      <div class="bloc" style="--c:var(--orange)"><span class="role">RAM</span>file locale</div>
+      <div class="fleche">lit</div>
+      <div class="bloc" style="--c:var(--violet)"><span class="role">thread</span>rdk:broker1</div>
+    </div>
+    <div class="fleche">réseau</div>
+    <div style="border:2px dashed var(--green);border-radius:14px;padding:22px 10px 10px;position:relative;background:#f0fdf4">
+      <span style="position:absolute;top:-11px;left:12px;background:var(--green);color:#fff;font-size:.72rem;font-weight:800;border-radius:6px;padding:1px 8px">CONTENEUR bluesky-kafka</span>
+      <div class="bloc" style="--c:var(--green)"><span class="role">autre processus</span>broker Kafka</div>
+    </div>
+  </div>
+  <div class="alerte" style="--c:var(--red)"><b>Le thread qui envoie n'est pas dans Kafka</b> : il est dans <b>notre</b> processus.
+    Fin du script = le cadre violet disparaît entier : threads <b>et</b> file locale.</div>
+
+  <h3>4b. <code>produce()</code> : déposer, pas envoyer</h3>
+  <table>
+    <tr><th>Argument</th><th>Valeur</th></tr>
+    <tr><td><code>TOPIC</code></td><td><code>bluesky.jetstream.v1</code></td></tr>
+    <tr><td><code>key</code></td><td><code>e["did"]</code> → choisit la partition</td></tr>
+    <tr><td><code>value</code></td><td>l'enveloppe en texte JSON</td></tr>
+    <tr><td><code>callback</code></td><td><code>on_delivery</code> : à appeler quand on saura si le message est arrivé</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--violet)"><b style="font-size:1.05rem">📥 <code>produce()</code> dépose, il n'envoie pas.</b><br>
+    Il met le message dans la file locale et <b>rend la main tout de suite</b>. <code>rdk:broker1</code> l'envoie <b>plus tard</b>, en paquet
+    (il attend quelques ms, <code>linger.ms</code>, pour regrouper).<br>
+    <b>Pourquoi :</b> attendre la réponse du broker à chaque message limiterait à quelques centaines de messages/s.</div>
+
+  <h3>4c. Les 3 états d'un message</h3>
+  <table>
+    <tr><th>État</th><th>Qui le fait</th><th>Occupe une place dans la file (max 100 000) ?</th></tr>
+    <tr><td>1. Déposé</td><td><code>produce()</code>, notre code</td><td>oui</td></tr>
+    <tr><td>2. Envoyé, réponse du broker reçue (« ok » ou « erreur »)</td><td><code>rdk:broker1</code>, en arrière-plan</td><td><b>oui</b> : la réponse attend d'être traitée</td></tr>
+    <tr><td>3. Réponse traitée</td><td><code>poll()</code> ou <code>flush()</code>, notre code</td><td>non : supprimé de la mémoire</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--red)"><b style="font-size:1.05rem">⚠️ L'envoi ne dépend pas de <code>poll</code>.</b><br>
+    Ce qui dépend de <code>poll</code>, c'est la <b>libération de la place</b> dans la file (passage de l'état 2 à l'état 3).</div>
+
+  <h3>4d. <code>poll()</code> : traiter les réponses</h3>
+  <div class="alerte" style="--c:var(--sky)"><b style="font-size:1.05rem">Qui fait quoi</b> : <code>poll</code> ne <b>reçoit</b> pas la réponse du broker, il <b>traite</b> celles déjà reçues.
+  <table style="margin-top:8px">
+    <tr><th>Qui</th><th>Fait quoi</th></tr>
+    <tr><td><code>produce()</code> (thread <code>python</code>)</td><td>dépose le message dans la file locale</td></tr>
+    <tr><td><code>rdk:broker1</code> (thread librdkafka)</td><td>envoie le paquet au broker <b>et reçoit sa réponse</b>, puis la met de côté</td></tr>
+    <tr><td><code>poll()</code> (thread <code>python</code>)</td><td>prend les réponses mises de côté : lance <code>on_delivery</code>, puis supprime le message de la file (RAM libérée)</td></tr>
+  </table>
+  <pre class="json">produce() → file locale → rdk:broker1 envoie ──→ broker
+                          rdk:broker1 reçoit "ok" ←──┘
+                          → réponse mise de côté
+poll()    → traite la réponse → on_delivery → message supprimé de la RAM</pre></div>
+  <p>Pour chaque réponse arrivée, <code>poll()</code> fait deux choses :</p>
+  <ol>
+    <li>lance <code>on_delivery(err, msg)</code> (s'il y en a un) ;</li>
+    <li>supprime le message de la file → place libérée.</li>
+  </ol>
+  <table>
+    <tr><th>Appel</th><th>Attente</th><th>Où dans le script</th></tr>
+    <tr><td><code>poll(0)</code></td><td>aucune : traite ce qui est déjà arrivé, rend la main</td><td>après chaque <code>produce()</code></td></tr>
+    <tr><td><code>poll(0.5)</code></td><td>jusqu'à 0,5 s qu'une réponse arrive</td><td>dans le <code>except BufferError</code></td></tr>
+  </table>
+  <div class="grille g2">
+    <div class="carte" style="--c:var(--red)"><b>Sans <code>poll()</code></b><pre class="json" style="margin-top:6px">300 événements/s, aucun poll()
+→ la file grossit de 300/s
+→ 100 000 atteint en ~5 min 30
+→ produce() lève BufferError</pre>
+      Les messages sont bien dans Kafka, mais leur copie reste en RAM. Et <code>livres</code> reste à 0.</div>
+    <div class="carte" style="--c:var(--orange)"><b>Le <code>while True</code> + <code>BufferError</code></b><br>
+      File pleine → <code>produce()</code> lève <code>BufferError</code> → <code>poll(0.5)</code> traite des réponses → place libérée →
+      la boucle retente le <code>produce()</code> → <code>break</code> quand ça passe.</div>
+  </div>
+
+  <h3>4e. Et sans <code>callback=</code> ?</h3>
+  <table>
+    <tr><th>Question</th><th>Réponse</th></tr>
+    <tr><td>Le message arrive dans Kafka ?</td><td>oui, pareil</td></tr>
+    <tr><td><code>poll()</code> encore obligatoire ?</td><td><b>oui</b> : la partie 2 (libérer la place) reste indispensable</td></tr>
+    <tr><td>Ce qu'on perd</td><td>l'info d'échec. Broker injoignable plus de 5 min (<code>message.timeout.ms</code>) → la bibliothèque abandonne le message → <b>personne n'est prévenu</b> (« fire and forget »)</td></tr>
+  </table>
+  <p class="note"><code>produce()</code> ne lève pas d'erreur pour un broker éteint (il dépose seulement) : le callback est le <b>seul</b> endroit où on apprend une perte.
+    Notre <code>on_delivery</code> fait un <code>print</code> + compte les erreurs ; un vrai logging est noté en optionnel pour M6.</p>
+
+  <!-- ===================== 5. BOUCLE ===================== -->
+  <h2 id="p5"><span class="num" style="--c:var(--sky)">5</span>La boucle : <code>ecouter(duree)</code></h2>
+
+  <h3>5a. La structure : deux <code>while</code> imbriqués</h3>
+  <pre class="json language-python">async def ecouter(duree):
+    ...                                         # initialisation (5b)
+    while ...:                                  # BOUCLE EXTÉRIEURE : une connexion
+        url = JETSTREAM (+ ?cursor=… si reprise)
+        try:
+            async with websockets.connect(url) as ws:
+                while ...:                      # BOUCLE INTÉRIEURE : un message
+                    brut = await ws.recv()
+                    ...
+                    envoyer(e)
+        except (websockets.ConnectionClosed, OSError):
+            await asyncio.sleep(2)              # attendre 2 s, puis la boucle extérieure refait un tour</pre>
+  <table>
+    <tr><th>Boucle</th><th>Un tour =</th><th>Quand elle refait un tour</th></tr>
+    <tr><td><b>Intérieure</b></td><td>recevoir <b>un</b> message, le passer à <code>envoyer()</code></td><td>tout de suite, message suivant (~300 fois/s)</td></tr>
+    <tr><td><b>Extérieure</b></td><td>ouvrir <b>une</b> connexion WebSocket</td><td>seulement si la connexion a coupé</td></tr>
+  </table>
+  <p class="note">Quand tout va bien, on reste dans la boucle intérieure pendant toute la durée. Les deux <code>while</code> ont la même condition :
+    <code>duree is None or time.time() - debut &lt; duree</code> → sans <code>--duree</code>, ça tourne sans fin.</p>
+
+  <h3>5b. L'initialisation (avant le premier tour)</h3>
+  <pre class="json language-python">debut = time.time()
+dernier_affichage, dernier_recus = debut, 0     # = deux affectations en une ligne
+dernier_time_us = None</pre>
+  <p><code>time.time()</code> = l'heure actuelle en <b>secondes</b> depuis 1970, avec décimales (ex. <code>1764770000.42</code>). En JS : <code>Date.now() / 1000</code>.</p>
+  <table>
+    <tr><th>Variable</th><th>Au départ</th><th>Sert à</th></tr>
+    <tr><td><code>debut</code></td><td>l'heure du lancement</td><td>savoir quand <code>--duree</code> est écoulée</td></tr>
+    <tr><td><code>dernier_affichage</code></td><td>l'heure du lancement</td><td>afficher les stats toutes les 5 s</td></tr>
+    <tr><td><code>dernier_recus</code></td><td><code>0</code></td><td>calculer le débit</td></tr>
+    <tr><td><code>dernier_time_us</code></td><td><code>None</code> (rien reçu encore)</td><td>reprendre au bon endroit après une coupure (cursor)</td></tr>
+  </table>
+
+  <h3>5c. L'URL et le cursor</h3>
+  <pre class="json language-python">url = JETSTREAM
+if dernier_time_us:                                       # None → faux → on saute
+    url += f"?cursor={dernier_time_us - 2_000_000}"       # 2_000_000 µs = 2 s</pre>
+  <table>
+    <tr><th>Chose</th><th>D'où ça vient</th></tr>
+    <tr><td>le <b>paramètre</b> <code>?cursor=</code></td><td><b>Jetstream</b> : une option de son API (comme un query param REST)</td></tr>
+    <tr><td>la <b>valeur</b> mise dedans</td><td>le champ <code>time_us</code> des messages reçus (≈ 24 h d'historique côté Jetstream)</td></tr>
+    <tr><td>la variable <code>dernier_time_us</code></td><td><b>nous</b> : on retient le <code>time_us</code> du dernier message reçu</td></tr>
+  </table>
+  <table>
+    <tr><th>Tour</th><th><code>dernier_time_us</code></th><th>URL</th></tr>
+    <tr><td>1re connexion</td><td><code>None</code> → <code>if</code> faux</td><td><code>…/subscribe</code> : le direct</td></tr>
+    <tr><td>après une coupure</td><td>ex. <code>1764770010000000</code></td><td><code>…/subscribe?cursor=1764770008000000</code> : 2 s avant</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--sky)"><b style="font-size:1.05rem">🔌 L'URL ne sert qu'à OUVRIR la connexion.</b><br>
+    Une WebSocket = <b>une seule</b> requête d'ouverture, puis la connexion reste ouverte et Jetstream <b>pousse</b> les messages dedans (= push).
+    On ne redemande rien à chaque message. Après une coupure, Jetstream renvoie les 2 s manquées, <b>rattrape le direct</b>, puis continue en direct.</div>
+  <pre class="json">connexion 1 (sans cursor)       → direct … coupe à 10:00:00
+connexion 2 (cursor 09:59:58)   → rattrape 2 s → direct … coupe à 14:00:00
+connexion 3 (cursor 13:59:58)   → rattrape 2 s → direct …</pre>
+  <p class="note">Pourquoi 2 s <b>avant</b> : ne pas créer de trou. Les doublons renvoyés ont le même <code>event_id</code> → écartés en M2.
+    Si c'est <b>le script</b> qui s'arrête (pas la connexion), <code>dernier_time_us</code> disparaît avec la RAM → redémarrage sans cursor → trou (corrigé en M7 : cursor sauvegardé dans un fichier).</p>
+
+  <h3>5d. Ouvrir la connexion</h3>
+  <pre class="json language-python">try:
+    async with websockets.connect(url, user_agent_header="kafka-learning-lab/0.1") as ws:
+        print(f"Connecté à Jetstream{' (reprise avec cursor)' if dernier_time_us else ''}")
+        ...  # boucle intérieure
+except (websockets.ConnectionClosed, OSError) as err:
+    print(f"Connexion perdue ({err}) : nouvel essai dans 2 s")
+    await asyncio.sleep(2)</pre>
+  <table>
+    <tr><th>Morceau</th><th>Rôle</th></tr>
+    <tr><td><code>async with … as ws</code></td><td><code>ws</code> = la connexion. À la sortie du bloc (fin normale <b>ou</b> erreur) : <b>fermée automatiquement</b></td></tr>
+    <tr><td><code>user_agent_header</code></td><td>se présenter au serveur (politesse envers une API publique)</td></tr>
+    <tr><td><code>ConnectionClosed</code></td><td>Jetstream a fermé la connexion</td></tr>
+    <tr><td><code>OSError</code></td><td>erreur réseau : pas d'Internet, DNS, serveur injoignable</td></tr>
+    <tr><td><code>asyncio.sleep(2)</code></td><td>attendre 2 s avant de retenter : sinon, Jetstream en panne = des centaines d'essais/s</td></tr>
+  </table>
+  <div class="grille g2">
+    <div class="carte" style="--c:var(--violet)"><b><code>async with</code> = <code>try / finally</code></b>
+      <pre class="json language-python" style="margin-top:6px">ws = await websockets.connect(url)
+try:
+    ...
+finally:
+    await ws.close()   # toujours exécuté</pre>
+      Il <b>n'attrape pas</b> l'erreur : il ferme, puis l'erreur continue son chemin.</div>
+    <div class="carte" style="--c:var(--orange)"><b>Qui fait quoi</b>
+      <table>
+        <tr><td><code>async with</code></td><td><b>fermer</b> la connexion, quoi qu'il arrive</td></tr>
+        <tr><td><code>try/except</code> autour</td><td><b>attraper</b> l'erreur de connexion → attendre 2 s → reconnecter</td></tr>
+      </table></div>
+  </div>
+
+  <h3>5e. La boucle intérieure, ligne par ligne</h3>
+  <pre class="json language-python">while duree is None or time.time() - debut &lt; duree:
+    brut = await ws.recv()                        # ①
+    try:
+        e = json.loads(brut)                      # ②
+        e["did"], e["time_us"]                    # ③
+    except (json.JSONDecodeError, KeyError, TypeError):
+        stats["illisibles"] += 1                  # ④
+        continue
+    envoyer(e)                                    # ⑤
+    stats["recus"] += 1                           # ⑥
+    dernier_time_us = e["time_us"]                # ⑦</pre>
+
+  <p><b>① <code>brut = await ws.recv()</code></b> : attend le prochain message poussé par Jetstream. <code>await</code> = si rien n'est arrivé, on attend ici (sans consommer de CPU).
+    <code>brut</code> est un <b>texte</b> : on ne peut pas encore écrire <code>brut["did"]</code>.</p>
+  <pre class="json">'{"did":"did:plc:alice123","time_us":1764770010000000,"kind":"commit","commit":{...}}'</pre>
+
+  <p><b>② <code>e = json.loads(brut)</code></b> : texte → dict. En JS : <code>JSON.parse()</code>.</p>
+  <table>
+    <tr><th>JSON</th><th>Python</th></tr>
+    <tr><td><code>{…}</code> / <code>[…]</code></td><td><code>dict</code> / <code>list</code></td></tr>
+    <tr><td><code>true</code> / <code>false</code> / <code>null</code></td><td><code>True</code> / <code>False</code> / <code>None</code></td></tr>
+  </table>
+  <p class="note">Rappel : le <code>payload</code> de l'enveloppe = <b>tout</b> <code>e</code>. <code>commit</code> n'est qu'une partie : l'action (collection, opération, rkey, rev, et <code>record</code> = le contenu).</p>
+
+  <p><b>③ <code>e["did"], e["time_us"]</code></b> : lit les deux champs <b>sans rien en faire</b>. Seul but : <b>provoquer une erreur</b> s'il en manque un, ici plutôt qu'au milieu d'<code>envoyer()</code>.</p>
+  <table>
+    <tr><th>Champ</th><th>Utilisé par</th></tr>
+    <tr><td><code>did</code></td><td>la clé de <code>produce()</code> + le 1er morceau de l'<code>event_id</code></td></tr>
+    <tr><td><code>time_us</code></td><td><code>event_time</code> + le cursor</td></tr>
+  </table>
+  <p class="note"><code>commit</code> n'est pas vérifié : il est optionnel (<code>identity</code>, <code>account</code> n'en ont pas) et géré par <code>e.get("commit")</code>.</p>
+
+  <p><b>④ Le <code>except</code></b> : dès qu'une ligne du <code>try</code> lève une erreur, les lignes suivantes du <code>try</code> sont <b>sautées</b> → on saute direct au <code>except</code>.
+    <code>continue</code> = « abandonne ce tour, passe au message suivant », <b>sans</b> <code>envoyer()</code>. En M6 : vers la DLQ au lieu d'être jeté.</p>
+  <table>
+    <tr><th>Erreur</th><th>Exemple de <code>brut</code></th></tr>
+    <tr><td><code>JSONDecodeError</code></td><td><code>'{"did":"did:pl'</code> (JSON coupé)</td></tr>
+    <tr><td><code>KeyError</code></td><td><code>'{"kind":"commit"}'</code> (pas de <code>did</code>)</td></tr>
+    <tr><td><code>TypeError</code></td><td><code>'[1, 2, 3]'</code> (une liste : <code>e["did"]</code> n'a pas de sens)</td></tr>
+  </table>
+
+  <p><b>⑤ <code>envoyer(e)</code></b> : la chaîne déjà vue.</p>
+  <pre class="json">envoyer(e)
+  → envelopper(e)
+      → calculer_event_id(e) → rend l'id
+    → rend l'enveloppe (dict)
+  → json.dumps → texte
+  → produce(TOPIC, key=e["did"], value=texte)</pre>
+
+  <p><b>⑥ ⑦</b> : on compte, et on retient la position pour le cursor.</p>
+  <div class="alerte" style="--c:var(--orange)"><b style="font-size:1.05rem"><code>recus</code> ≠ <code>livres</code></b><br>
+    <code>recus</code> = déposés dans la file locale (compté ici). <code>livres</code> = confirmés par le broker (compté par <code>on_delivery</code>).
+    <code>reçus 9000 | livrés 8950</code> → 50 messages encore en RAM : pas encore envoyés, <b>ou</b> envoyés mais réponse pas encore traitée par <code>poll()</code>.
+    Un écart qui grossit sans arrêt = le broker ne répond plus.</div>
+
+  <h3>5f. Les stats toutes les 5 s</h3>
+  <pre class="json language-python">maintenant = time.time()
+if maintenant - dernier_affichage >= 5:
+    debit = (stats["recus"] - dernier_recus) / (maintenant - dernier_affichage)
+    repartition = " ".join(f"P{p}:{par_partition[p]}" for p in sorted(par_partition))
+    print(f"{debit:4.0f} évts/s | reçus … | livrés … | erreurs … | illisibles … | {repartition}")
+    dernier_affichage, dernier_recus = maintenant, stats["recus"]</pre>
+  <p class="note">Pourquoi pas une ligne par message : 300 lignes/s, illisible, et chaque <code>print</code> ralentit la boucle.</p>
+
+  <p><b>Le débit</b> : messages reçus depuis le dernier affichage, <b>divisés par la durée</b> → messages <b>par seconde</b>.</p>
+  <table>
+    <tr><th>Morceau</th><th>Valeur</th></tr>
+    <tr><td><code>stats["recus"]</code></td><td><code>3000</code> (total depuis le début)</td></tr>
+    <tr><td><code>dernier_recus</code></td><td><code>1500</code> (total au dernier affichage)</td></tr>
+    <tr><td>différence</td><td><code>1500</code> messages depuis le dernier affichage</td></tr>
+    <tr><td><code>maintenant - dernier_affichage</code></td><td><code>5.0</code> s</td></tr>
+    <tr><td><code>debit</code></td><td><code>1500 / 5 = 300</code> évts/s</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--red)"><b style="font-size:1.05rem">⏱️ Pas de minuterie : le <code>if</code> n'est testé que quand un message arrive.</b><br>
+    Il est <b>dans</b> la boucle, après <code>ws.recv()</code>. Donc la fenêtre ne fait jamais pile 5 s → on divise par la <b>vraie durée</b>, pas par <code>5</code>.</div>
+  <table>
+    <tr><th>Heure</th><th>Événement (flux lent : 1 msg / 3 s)</th><th>Depuis le dernier affichage</th><th>Affiche ?</th></tr>
+    <tr><td>10 s</td><td>affichage</td><td>0</td><td>(repère)</td></tr>
+    <tr><td>13 s</td><td>message</td><td>3 s</td><td>non</td></tr>
+    <tr><td>16 s</td><td>message</td><td><b>6 s</b></td><td><b>oui</b> : 2 messages / 6 s = 0,33 (et pas 2 / 5 = 0,40, faux)</td></tr>
+  </table>
+  <p class="note">Conséquence : si Jetstream n'envoie plus rien pendant 1 min (sans couper), <b>0 ligne</b> s'affiche : le script attend sur <code>recv()</code>.</p>
+
+  <p><b>La répartition</b>, en version longue :</p>
+  <pre class="json language-python">morceaux = []
+for p in sorted(par_partition):                     # p = numéro de partition : 0, 1, … 5
+    morceaux.append(f"P{p}:{par_partition[p]}")     # "P0:1490", "P1:1510", …
+repartition = " ".join(morceaux)                    # "P0:1490 P1:1510 P2:1500 …"  ← un TEXTE, pour l'affichage</pre>
+  <pre class="json language-python">" ".join( f"P{p}:{par_partition[p]}"   for p in sorted(par_partition) )
+#          ↑ ce qu'on fabrique          ↑ la boucle (écrite à la fin, comme la ternaire)</pre>
+  <div class="grille g2">
+    <div class="carte" style="--c:var(--green)"><b><code>par_partition</code> : un objet, plusieurs compteurs</b>
+      <pre class="json language-python" style="margin-top:6px">par_partition = Counter()   # dict où une clé absente vaut 0
+par_partition[3] += 1       # {3: 1}
+par_partition[0] += 1       # {3: 1, 0: 1}</pre>
+      Incrémenté dans <code>on_delivery</code>, à chaque message <b>livré</b> (pas à chaque tour de boucle).</div>
+    <div class="carte" style="--c:var(--violet)"><b>Qui choisit la partition ? Pas notre code.</b><br>
+      On donne seulement <code>key=e["did"]</code>. Dans <code>produce()</code>, librdkafka calcule
+      <code>murmur2(did) % 6</code> → 0 à 5 (réglage <code>partitioner</code>). Même did → même partition.
+      <code>msg.partition()</code> ne fait que <b>lire</b> où il est allé.</div>
+  </div>
+  <p class="note">Chiffres à peu près égaux sur les 6 partitions = bon signe : la clé <code>did</code> répartit bien. Une partition très au-dessus = <b>hot key</b>.</p>
+
+  <!-- ===================== 6. DÉMARRAGE ===================== -->
+  <h2 id="p6"><span class="num" style="--c:var(--green)">6</span>Le démarrage et l'arrêt</h2>
+  <pre class="json language-python">if __name__ == "__main__":
+    duree = ...
+    verifier_topic()
+    try:
+        asyncio.run(ecouter(duree))
+    except KeyboardInterrupt:
+        print("\nCtrl+C reçu")
+    finally:
+        restants = producer.flush(10)
+        print(f"Arrêt. reçus ... | livrés ... | erreurs ... | non envoyés {restants}")</pre>
+
+  <h3>6a. <code>duree</code> : lire <code>--duree 30</code> dans la commande</h3>
+  <pre class="json language-python">duree = int(sys.argv[sys.argv.index("--duree") + 1]) if "--duree" in sys.argv else None</pre>
+  <p><code>sys.argv</code> = la liste des mots de la commande :</p>
+  <pre class="json language-python"># python bluesky_project/producer/producer.py --duree 30
+sys.argv == ["bluesky_project/producer/producer.py", "--duree", "30"]
+#            index 0                        index 1    index 2</pre>
+  <table>
+    <tr><th>Morceau</th><th>Valeur</th></tr>
+    <tr><td><code>"--duree" in sys.argv</code></td><td><code>True</code></td></tr>
+    <tr><td><code>sys.argv.index("--duree")</code></td><td><code>1</code></td></tr>
+    <tr><td><code>+ 1</code> → <code>sys.argv[2]</code></td><td><code>"30"</code> (un texte)</td></tr>
+    <tr><td><code>int(...)</code></td><td><code>30</code></td></tr>
+    <tr><td><code>... if ... else None</code></td><td>pas de <code>--duree</code> → <code>None</code></td></tr>
+  </table>
+  <div class="grille g2">
+    <div class="carte" style="--c:var(--sky)"><b>C'est une ternaire</b>
+      <pre class="json" style="margin-top:6px">JS     : condition ? si_vrai : si_faux
+Python : si_vrai if condition else si_faux</pre>
+      Même forme dans <code>envelopper</code> : <code>"…" if c else e.get("kind")</code>.</div>
+    <div class="carte" style="--c:var(--green)"><b>Version longue</b>
+      <pre class="json language-python" style="margin-top:6px">if "--duree" in sys.argv:
+    position = sys.argv.index("--duree")
+    duree = int(sys.argv[position + 1])
+else:
+    duree = None</pre></div>
+  </div>
+  <table>
+    <tr><th>Commande</th><th><code>duree</code></th><th>Usage</th></tr>
+    <tr><td><code>python producer.py --duree 30</code></td><td><code>30</code></td><td><b>tester</b> : 30 s, arrêt seul, <code>flush</code>, bilan</td></tr>
+    <tr><td><code>python producer.py</code></td><td><code>None</code></td><td><b>en continu</b>, jusqu'au Ctrl+C</td></tr>
+  </table>
+
+  <h3>6b. <code>verifier_topic()</code> : refuser de démarrer sans le bon topic</h3>
+  <pre class="json language-python">def verifier_topic():
+    topics = producer.list_topics(timeout=5).topics
+    if TOPIC not in topics:
+        print(f"Le topic {TOPIC} n'existe pas. Crée-le d'abord (commande en haut de ce fichier).")
+        sys.exit(1)</pre>
+  <table>
+    <tr><th>Ligne</th><th>Rôle</th></tr>
+    <tr><td><code>list_topics(timeout=5)</code></td><td>demande au broker la liste de <b>tous</b> les topics (5 s max)</td></tr>
+    <tr><td><code>.topics</code></td><td>un dict <code>{nom_du_topic: infos}</code></td></tr>
+    <tr><td><code>sys.exit(1)</code></td><td>arrête tout de suite ; <code>1</code> = code « erreur » (<code>0</code> = tout va bien)</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--red)"><b style="font-size:1.05rem">Pourquoi : l'auto-création.</b><br>
+    Un producer qui écrit dans un topic absent → Kafka le <b>crée tout seul</b> avec ses réglages par défaut. Le script tournerait sans erreur, sur un topic mal réglé.
+    <table style="margin-top:6px">
+      <tr><th>Réglage</th><th>Ce qu'on veut</th><th>Auto-création</th></tr>
+      <tr><td>partitions</td><td>6</td><td>1 (et on ne peut pas réduire ensuite)</td></tr>
+      <tr><td>rétention</td><td>24 h</td><td>7 jours</td></tr>
+    </table>
+    Appelée <b>avant</b> <code>ecouter()</code> : après, ce serait trop tard (les premiers <code>produce()</code> auraient déjà créé le topic ; et sans <code>--duree</code>, <code>ecouter()</code> ne rend jamais la main).</div>
+
+  <h3>6c. <code>except</code> ≠ <code>finally</code></h3>
+  <table>
+    <tr><th>Mot-clé</th><th>Rôle</th></tr>
+    <tr><td><code>except</code></td><td><b>attrape</b> l'erreur : le programme continue au lieu de planter</td></tr>
+    <tr><td><code>finally</code></td><td><b>exécute</b> ce code dans tous les cas (fin normale, erreur, Ctrl+C), <b>n'attrape rien</b> : l'erreur continue ensuite son chemin</td></tr>
+  </table>
+  <table>
+    <tr><th>Où</th><th>Nettoyage garanti</th></tr>
+    <tr><td><code>async with</code> (boucle)</td><td>fermer la WebSocket</td></tr>
+    <tr><td><code>finally</code> (démarrage)</td><td>vider la file locale avec <code>flush()</code></td></tr>
+  </table>
+  <p><b>L'erreur qui remonte</b> : il n'y a pas de <code>finally</code> écrit dans <code>ecouter()</code>. Une erreur sort de la fonction où elle naît, puis de celle qui l'a appelée…
+    jusqu'à un <code>except</code> qui l'attrape, en exécutant chaque <code>finally</code> traversé (comme <code>throw</code> en JS).</p>
+  <pre class="json">if __name__ == "__main__":
+    try:
+        asyncio.run(ecouter(duree))  ──────┐   appelle ecouter()
+    except KeyboardInterrupt: ...          │   ✗ n'attrape que Ctrl+C
+    finally:                               │
+        producer.flush(10)   ◄─────────────┼── ③ flush s'exécute
+                                           │
+async def ecouter(duree):                  │
+    ① ValueError ici ──→ ② WebSocket fermée (async with), aucun except pour elle → sort
+                                           ④ puis Traceback : le programme plante (code 1)</pre>
+  <table>
+    <tr><th>Type d'erreur</th><th>Exemple</th><th>Réaction</th></tr>
+    <tr><td>prévue</td><td>connexion coupée</td><td>attraper <b>là où elle arrive</b> : attendre 2 s, reconnecter</td></tr>
+    <tr><td>prévue</td><td>message illisible</td><td>attraper <b>là où elle arrive</b> : compter, passer au suivant</td></tr>
+    <tr><td><b>inattendue</b></td><td><code>ValueError</code> venue de nulle part</td><td><b>laisser planter</b> (<code>flush</code> + Traceback) : c'est souvent un bug, il doit se voir</td></tr>
+  </table>
+  <p class="note">Pas de <code>except Exception</code> qui avale tout : le producer continuerait avec un état faux, sans que personne le voie.
+    Pour ne pas rester arrêté : redémarrage <b>de l'extérieur</b> (Docker <code>restart: unless-stopped</code>, systemd) + cursor sauvegardé (M7).</p>
+
+  <h3>6d. <code>flush()</code> : ne pas perdre les derniers messages</h3>
+  <p><b>But :</b> ne pas perdre les derniers messages quand le script s'arrête. <b>Moyen :</b> garder le processus en vie jusqu'à ce que la file soit vide.</p>
+  <pre class="json">SANS flush                                AVEC flush
+t = 29,998 s  produce() → file locale     t = 29,998 s  produce() → file locale
+t = 30,000 s  fin du script               t = 30,000 s  flush() : "j'attends que la file soit vide"
+t = 30,001 s  processus détruit           t = 30,004 s  rdk:broker1 envoie, le broker confirme
+              → rdk:broker1 détruit       t = 30,005 s  file vide → flush rend la main
+              → file locale détruite      t = 30,006 s  fin du script
+→ les derniers messages : jamais envoyés   → 0 perdu</pre>
+  <p class="note">Au milieu des 30 s, rien n'est en danger : la boucle tourne, <code>rdk:broker1</code> a le temps d'envoyer. Seules les dernières ms comptent.</p>
+
+  <h3>6e. Le <code>10</code> = un maximum, pas une durée</h3>
+  <table>
+    <tr><th>Situation à l'arrêt</th><th>Durée réelle de <code>flush(10)</code></th><th>Renvoie</th></tr>
+    <tr><td>broker OK, quelques messages en file</td><td>quelques ms</td><td><code>0</code></td></tr>
+    <tr><td>file déjà vide</td><td>quasi rien</td><td><code>0</code></td></tr>
+    <tr><td>broker éteint</td><td><b>10 s</b>, puis abandon</td><td>ex. <code>42</code></td></tr>
+  </table>
+  <p class="note">Pendant l'attente, ce n'est pas <code>flush</code> qui renvoie les messages : <code>rdk:broker1</code> réessaie tout seul. <code>flush</code> attend, et traite les réponses comme <code>poll</code>.
+    Sans argument, <code>flush()</code> attend sans limite : broker éteint → Ctrl+C ne rend jamais la main.</p>
+
+  <h3>6f. Les 3 sorts d'un message</h3>
+  <table>
+    <tr><th>Sort</th><th>Où on le voit</th></tr>
+    <tr><td>livré</td><td><code>stats["livres"]</code> (via <code>on_delivery</code>)</td></tr>
+    <tr><td>échec définitif (après 5 min de renvois)</td><td><code>stats["erreurs"]</code> (via <code>on_delivery</code>)</td></tr>
+    <tr><td>encore en file quand on quitte : sort <b>inconnu</b>, considéré perdu</td><td>la valeur renvoyée par <code>flush(10)</code></td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--orange)"><b>« Rien de perdu »</b> = <code>erreurs = 0</code> <b>et</b> <code>flush</code> renvoie <code>0</code>. Un échec pendant les 30 s est déjà sorti de la file : il n'apparaît que dans <code>erreurs</code>.</div>
+
+  <h3>6g. Ce que <code>flush</code> ne couvre pas</h3>
+  <table>
+    <tr><th>Façon de s'arrêter</th><th>Le <code>finally</code> tourne ?</th><th>Messages en file</th></tr>
+    <tr><td>Ctrl+C, fin de <code>--duree</code></td><td>oui</td><td>envoyés par <code>flush</code></td></tr>
+    <tr><td>exception Python non prévue</td><td>oui</td><td>envoyés par <code>flush</code></td></tr>
+    <tr><td><code>kill -9</code>, panne de courant, RAM saturée</td><td><b>non</b></td><td><b>perdus</b></td></tr>
+  </table>
+  <p class="note">Pour un vrai crash : redémarrer avec <code>?cursor=</code> au dernier <code>time_us</code> sauvegardé (M7) ; les doublons sont écartés par l'<code>event_id</code>.</p>
+
+</main>
+
+<!-- ===== Modale « ligne du script » (cards du schéma) ===== -->
+<div class="modale" id="modale-code" onclick="if(event.target===this)this.classList.remove('ouverte')">
+  <div class="modale-boite" id="mc-boite">
+    <button class="fermer" onclick="document.getElementById('modale-code').classList.remove('ouverte')">×</button>
+    <h3 id="mc-titre"></h3>
+    <div class="note" id="mc-texte"></div>
+    <div id="mc-code"></div>
+  </div>
+</div>
+<script>
+// Lignes extraites de bluesky_project/producer/producer.py (numéros réels du fichier). À régénérer si le script change.
+const SCRIPT = {"33": "TOPIC = \"bluesky.jetstream.v1\"", "65": "def calculer_event_id(e):", "66": "    # event_id déterministe : même événement → même id (sert à repérer les doublons)", "67": "    c = e.get(\"commit\")", "68": "    if c:   # un objet (did + collection + rkey) dans une version (rev)", "69": "        base = f\"{e['did']}|{c['collection']}|{c['rkey']}|{c['rev']}\"", "70": "    else:   # identity / account : pas de commit, donc pas de collection / rkey / rev", "71": "        base = f\"{e['did']}|{e.get('kind')}|{e['time_us']}\"", "72": "    return hashlib.sha256(base.encode()).hexdigest()", "75": "def envelopper(e):", "76": "    c = e.get(\"commit\")", "77": "    t = e[\"time_us\"]   # microsecondes depuis 1970, horloge du serveur Jetstream", "78": "    return {", "79": "        # On calcule l'event_id qui sera utilisé par le consumer pour détecter les doublons (même événement reçu 2 fois).", "80": "        \"event_id\": calculer_event_id(e),", "81": "        \"event_type\": f\"{c['collection']}.{c['operation']}\" if c else e.get(\"kind\"),", "82": "        # Découpé en secondes + microsecondes pour ne pas perdre de précision dans un float.", "83": "        \"event_time\": datetime.fromtimestamp(t // 1_000_000, tz=timezone.utc).replace(microsecond=t % 1_000_000).isoformat(),", "84": "        \"source\": SOURCE,", "85": "        \"version\": VERSION,", "86": "        \"payload\": e,   # le message brut complet, texte compris (décision du 30/11)", "87": "    }", "90": "def envoyer(e):", "91": "    # On enveloppe le message", "92": "    valeur = json.dumps(envelopper(e))", "93": "    while True:", "94": "        try:", "95": "            # Dépose le message dans la file locale ; rdk:broker1 l'enverra au broker", "96": "            producer.produce(TOPIC, key=e[\"did\"], value=valeur, callback=on_delivery)", "97": "            break", "98": "        except BufferError:", "99": "            # La file locale (en RAM) du producer est pleine : Kafka n'arrive pas à suivre, ou il est arrêté.", "100": "            # poll traite les réponses du broker, ce qui libère la place dans la file ; puis on réessaie.", "101": "            producer.poll(0.5)", "102": "    producer.poll(0)   # lance les callbacks et libère la place des messages confirmés (sans attendre)", "103": "", "119": "                print(f\"Connecté à Jetstream{' (reprise avec cursor)' if dernier_time_us else ''}\")", "120": "                while duree is None or time.time() - debut < duree:", "121": "                    #  Ici on recupere chaque ligne de la source", "122": "                    brut = await ws.recv()", "123": "                    try:", "124": "                        # On convertit le json en dict Python", "125": "                        e = json.loads(brut)", "126": "                        e[\"did\"], e[\"time_us\"]   # les deux champs sans lesquels on ne peut rien faire", "127": "                    except (json.JSONDecodeError, KeyError, TypeError):", "128": "                        stats[\"illisibles\"] += 1   # en M6, ces messages iront dans une DLQ", "129": "                        continue", "130": "                    # Lance l'enveloppage et l'envoi dans Kafka", "131": "                    envoyer(e)", "132": "                    stats[\"recus\"] += 1", "133": "                    dernier_time_us = e[\"time_us\"]"};
+const CARTES = {"recv": {"titre": "ws.recv() : recevoir un message", "c": "var(--sky)", "texte": "Dans la boucle intérieure de <code>ecouter()</code>. Attend le prochain message poussé par Jetstream ; <code>brut</code> est un <b>texte</b> JSON.", "extraits": [[119, 123, [122]]]}, "loads": {"titre": "json.loads : texte → dict", "c": "var(--sky)", "texte": "Même tour de boucle. Le texte devient un dict <code>e</code>, puis on vérifie que <code>did</code> et <code>time_us</code> existent.", "extraits": [[122, 129, [125, 126]]]}, "envoyer": {"titre": "envoyer(e) : la boucle passe la main", "c": "var(--violet)", "texte": "Le message est bon : la boucle appelle <code>envoyer(e)</code>, définie plus haut dans le fichier.", "extraits": [[126, 133, [131]], [90, 92, [90]]]}, "envelopper": {"titre": "envelopper(e) : construire l'enveloppe", "c": "var(--pink)", "texte": "Appelée <b>dans</b> <code>envoyer</code> (1er extrait). Elle appelle <code>calculer_event_id</code>, met <code>e</code> entier dans <code>payload</code>, et <b>rend</b> le dict.", "extraits": [[90, 92, [92]], [75, 87, [75, 80, 86]], [65, 72, [65]]]}, "dumps": {"titre": "json.dumps : dict → texte", "c": "var(--violet)", "texte": "Même ligne que l'appel à <code>envelopper</code> : l'enveloppe rendue est aussitôt convertie en texte JSON, rangé dans <code>valeur</code>. Kafka ne stocke que des octets.", "extraits": [[90, 92, [92]]]}, "produce": {"titre": "produce() : déposer dans la file locale", "c": "var(--violet)", "texte": "Topic, clé <code>did</code> (→ partition), <code>valeur</code>, callback. <b>Dépose</b> seulement : <code>rdk:broker1</code> enverra plus tard.", "extraits": [[90, 103, [96]]]}, "kafka": {"titre": "Le topic bluesky.jetstream.v1", "c": "var(--green)", "texte": "Le nom du topic est une constante en haut du fichier, utilisée par <code>produce()</code>.", "extraits": [[33, 33, [33]], [96, 96, [96]]]}};
+function ouvrirCode(id) {
+  const c = CARTES[id];
+  document.getElementById("mc-boite").style.setProperty("--c", c.c);
+  document.getElementById("mc-titre").textContent = c.titre;
+  document.getElementById("mc-texte").innerHTML = c.texte;
+  document.getElementById("mc-code").innerHTML = c.extraits.map(([a, b, hl]) => {
+    let html = "";
+    for (let n = a; n <= b; n++) {
+      const code = hljs.highlight(SCRIPT[n] || " ", {language: "python"}).value;
+      html += `<div class="ln${hl.includes(n) ? " hl" : ""}"><span class="num-l">${n}</span><span>${code}</span></div>`;
+    }
+    return `<pre class="json code-l">${html}</pre>`;
+  }).join('<div class="note" style="margin:6px 0 0">…</div>');
+  document.getElementById("modale-code").classList.add("ouverte");
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.getElementById("modale-code").classList.remove("ouverte"); });
+</script>
+
+
+<script>
+  document.addEventListener("click", e => {
+    const dd = document.getElementById("dd");
+    if (!dd.contains(e.target)) dd.classList.remove("open");
+  });
+</script>
+<script>document.querySelectorAll('pre[class*="language-"]').forEach(el => hljs.highlightElement(el));</script>
+<script>
+  // Surligne en orange la ligne d'un snippet qui contient le texte de data-hl
+  document.querySelectorAll('pre[data-hl]').forEach(pre => {
+    pre.innerHTML = pre.innerHTML.split("\n").map(l =>
+      l.replace(/<[^>]+>/g, "").includes(pre.dataset.hl) ? `<span class="ligne-hl">${l}</span>` : l
+    ).join("\n");
+  });
+</script>
+
+<!-- ===== Contenu de la modale « enable.idempotence » ===== -->
+<template id="info-idem">
+  <h3 style="color:var(--orange)">enable.idempotence : ce que ça protège, et ce que ça ne protège pas</h3>
+
+  <h4>1. Le problème : une réponse perdue</h4>
+  <pre class="json">rdk:broker1 ── paquet (msg A) ──→ broker : écrit A à l'offset 100
+rdk:broker1 ←── "ok" ──✗ perdu (coupure réseau, délai dépassé)
+rdk:broker1 : "pas de réponse → je renvoie"      ← automatique, notre code n'y est pour rien
+rdk:broker1 ── paquet (msg A) ──→ broker : ???</pre>
+  <table>
+    <tr><th>Réglage</th><th>Au 2e envoi, le broker…</th><th>Dans le topic</th></tr>
+    <tr><td><code>False</code></td><td>écrit A une 2e fois</td><td>A en 100 <b>et</b> 101 → doublon</td></tr>
+    <tr><td><code>True</code></td><td>reconnaît A, n'écrit rien, répond « ok »</td><td>A une seule fois</td></tr>
+  </table>
+
+  <h4>2. Comment le broker reconnaît A (une partition pour simplifier)</h4>
+  <table>
+    <tr><th>Étape</th><th>Ce qui se passe</th></tr>
+    <tr><td>① Au démarrage</td><td>le broker donne au producer un numéro d'identité, le <b>producerId</b> : ex. <code>4001</code>. Le même tant que le script tourne.</td></tr>
+    <tr><td>② Chaque message</td><td><code>rdk:broker1</code> lui colle un <b>numéro de séquence</b> : 0, 1, 2…</td></tr>
+    <tr><td>③ Le broker retient</td><td>pour chaque producerId, le <b>dernier numéro écrit</b></td></tr>
+    <tr><td>④ Un message arrive</td><td>le broker <b>compare</b> à son tableau</td></tr>
+  </table>
+  <pre class="json">msg A → (PID 4001, séq 0)      tableau du broker :  4001 → dernier écrit = 2
+msg B → (PID 4001, séq 1)
+msg C → (PID 4001, séq 2)
+
+arrive (4001, séq 3) → 3 est nouveau   → écrit, le tableau passe à 3
+arrive (4001, séq 3) → déjà écrit      → n'écrit rien, répond "ok"   ← le RENVOI</pre>
+
+  <div class="alerte" style="--c:var(--orange)"><b>Le « ok » n'est pas la reconnaissance.</b> Le broker reconnaît <b>avant</b>, en comparant les numéros ; le « ok » vient <b>après</b>.
+    <table style="margin-top:6px">
+      <tr><th>Qui</th><th>Fait quoi</th></tr>
+      <tr><td><b>broker</b></td><td><b>reconnaît</b> le renvoi (PID + séquence vs son tableau), décide de ne pas réécrire</td></tr>
+      <tr><td><code>rdk:broker1</code></td><td>reçoit « ok », arrête de renvoyer. Il ne sait même pas si c'était un doublon.</td></tr>
+    </table>
+    Sans l'option, le broker répond aussi « ok »… mais après avoir écrit A une 2e fois.</div>
+
+  <h4>3. Ce qu'il ne couvre pas : un nouveau <code>produce()</code> du même événement</h4>
+  <pre class="json">script 1 : PID 4001 → like d'alice (séq 57) → écrit
+           coupure → Ctrl+C
+script 2 : NOUVEAU PID 4002, séquences repartent à 0
+           reconnexion avec cursor −2 s → Jetstream renvoie le like d'alice
+           → produce() normal → (4002, séq 3)
+           → pour le broker : message NEUF → écrit → doublon</pre>
+  <p>Le broker compare des <b>numéros</b>, jamais le <b>contenu</b>. Même sans redémarrage : les messages renvoyés par Jetstream après une reconnexion
+    passent par de <b>nouveaux</b> <code>produce()</code>, avec de nouveaux numéros → doublons aussi.</p>
+
+  <h4>4. Qui protège quoi</h4>
+  <table>
+    <tr><th>Doublon causé par…</th><th>Protégé par</th></tr>
+    <tr><td>un renvoi <b>automatique</b> de librdkafka (réponse perdue)</td><td><code>enable.idempotence</code> (broker : PID + séquence)</td></tr>
+    <tr><td>un <b>nouveau</b> <code>produce()</code> du même événement (cursor −2 s, redémarrage)</td><td><code>event_id</code> (consumer : <code>ON CONFLICT DO NOTHING</code>, M2)</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--red)"><b>Le topic peut contenir des doublons : on l'accepte.</b> Mais ce n'est « pas un problème » que pour les consumers qui <b>utilisent</b> l'<code>event_id</code>.
+    <table style="margin-top:6px">
+      <tr><th>Consumer</th><th>Doublon</th></tr>
+      <tr><td><code>g_stockage</code> (M2) : <code>ON CONFLICT (event_id) DO NOTHING</code></td><td>écarté</td></tr>
+      <tr><td>un <code>g_stats</code> naïf qui fait <code>+1</code> par message</td><td><b>compté 2 fois</b></td></tr>
+    </table>
+    Chaque consumer doit gérer les doublons lui-même.</div>
+
+  <h4>5. Ce que <code>"enable.idempotence": True</code> active</h4>
+  <p>Le contrôle PID + séquence, <b>et</b> les réglages sans lesquels il ne marcherait pas :</p>
+  <table>
+    <tr><th>Réglage forcé</th><th>Pourquoi</th></tr>
+    <tr><td><code>acks=all</code></td><td>le broker ne répond « ok » qu'une fois le message bien écrit (toutes les copies à jour)</td></tr>
+    <tr><td>renvois activés</td><td>sinon rien à dédupliquer</td></tr>
+    <tr><td><code>max.in.flight ≤ 5</code></td><td>au plus 5 paquets sans réponse en même temps : le broker peut vérifier l'ordre des numéros</td></tr>
+  </table>
+  <table>
+    <tr><th>Ce qu'on écrit</th><th>Résultat</th></tr>
+    <tr><td>rien</td><td><code>acks=all</code> par défaut depuis librdkafka <b>1.0</b> (2019) ; avant : <code>1</code>, il fallait l'écrire</td></tr>
+    <tr><td><code>"enable.idempotence": True</code></td><td><code>acks=all</code> imposé</td></tr>
+    <tr><td><code>True</code> + <code>"acks": 1</code></td><td><b>erreur</b> à la création du <code>Producer</code></td></tr>
+  </table>
+  <p class="note"><code>enable.idempotence</code> est toujours <b>désactivé</b> par défaut dans librdkafka → on l'écrit. (Côté Java, activé par défaut depuis Kafka 3.0.)
+    <code>acks=1</code> vs <code>all</code> ne change rien avec un seul broker (<code>--replication-factor 1</code>) : ça compte quand il y a des copies sur d'autres brokers.</p>
+</template>
+<script>
+function ouvrirInfo(id) {
+  document.getElementById("mc-boite").style.setProperty("--c", "var(--orange)");
+  document.getElementById("mc-titre").textContent = "";
+  document.getElementById("mc-texte").innerHTML = "";
+  document.getElementById("mc-code").innerHTML = document.getElementById(id).innerHTML;
+  document.getElementById("modale-code").classList.add("ouverte");
+}
+</script>
+<script src="replier.js"></script>
+</body>
+</html>

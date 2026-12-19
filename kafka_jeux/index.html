@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kafka : QCM et jeux</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap" id="app"></div>
+
+<!-- Les questions sont dans un fichier à part, pour pouvoir en ajouter sans toucher au moteur. -->
+<script src="questions.js"></script>
+<script>
+/* =====================================================================
+   Moteur des QCM. Trois vues : accueil → question → résultats.
+   Mémoire (localStorage, propre à ce navigateur) :
+     kq.mode     : "entrainement" ou "examen"
+     kq.best     : meilleur score par QCM  { "global-1": 0.83, ... }
+     kq.erreurs  : ids des questions ratées  [ "global-1#3", ... ]
+     kq.vues     : ids des questions déjà répondues (pour les stats)
+   ===================================================================== */
+
+// ---------- les mini-jeux (affichés sur l'accueil, liens quand ils existent) ----------
+const JEUX = [
+  { titre: "Crash du consumer", sub: "Choisis l'ordre traiter / commit, plante le consumer au pire moment : perte ou doublon ?", fichier: "jeu_crash.html", cle: "kj.crash", nbDefis: 5, couleur: "var(--consumer)" },
+  { titre: "acks & répliques", sub: "3 brokers, acks, min.insync.replicas : fais tomber le leader et vois ce qui survit.", fichier: "jeu_acks.html", cle: "kj.acks", nbDefis: 5, couleur: "var(--producer)" },
+  { titre: "Consumer group", sub: "Ajoute, arrête ou tue des consumers : assignation, rebalancing et lag en direct.", fichier: "jeu_groupes.html", cle: "kj.groupes", nbDefis: 5, couleur: "var(--group)" },
+  { titre: "Partitionneur", sub: "Le vrai murmur2 et le CRC32 : partition d'une clé, hot partition, passage de 3 à 6.", fichier: "jeu_partitions.html", cle: "kj.partitions", nbDefis: 5, couleur: "var(--partition)" },
+  { titre: "Listeners", sub: "Où tourne le client, quelle adresse est annoncée : prédis l'étape qui casse.", fichier: "jeu_listeners.html", cle: "kj.listeners", nbDefis: 8, couleur: "var(--topic)" },
+];
+
+// ---------- mémoire : lecture / écriture protégées (localStorage peut être bloqué) ----------
+function lire(cle, defaut) {
+  try { const v = localStorage.getItem(cle); return v === null ? defaut : JSON.parse(v); }
+  catch (e) { return defaut; }
+}
+function ecrire(cle, valeur) {
+  try { localStorage.setItem(cle, JSON.stringify(valeur)); } catch (e) { /* tant pis : pas de mémoire */ }
+}
+
+// ---------- petits outils ----------
+const app = document.getElementById("app");
+const LETTRES = "ABCDEFGH";
+
+function echapper(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+// `code` → <code>, **gras** → <strong> (après échappement, donc sans risque)
+function md(s) {
+  return echapper(s)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+}
+function melanger(tab) {
+  const t = tab.slice();
+  for (let i = t.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [t[i], t[j]] = [t[j], t[i]]; }
+  return t;
+}
+// Toutes les questions, chacune avec un id stable "idQcm#index"
+function toutesLesQuestions() {
+  const res = [];
+  QCMS.forEach(qcm => qcm.questions.forEach((q, i) => res.push({ ...q, id: qcm.id + "#" + i, qcmTitre: qcm.titre })));
+  return res;
+}
+function badgeScore(ratio) {
+  if (ratio === undefined) return '<span class="badge">pas encore fait</span>';
+  const pct = Math.round(ratio * 100);
+  const cls = pct >= 80 ? "good" : pct >= 50 ? "mid" : "bad";
+  return `<span class="badge ${cls}">meilleur : ${pct} %</span>`;
+}
+
+function badgeDefis(j) {
+  const n = lire(j.cle, []).length;
+  return `<span class="badge ${n === j.nbDefis ? "good" : n ? "mid" : ""}">défis ${n} / ${j.nbDefis}</span>`;
+}
+
+// ---------- état de la partie en cours ----------
+let partie = null;   // { titre, idQcm, questions:[{...q, ordre:[indices mélangés]}], i, reponses:[[...]], valide:bool }
+
+// =====================================================================
+// VUE 1 : accueil
+// =====================================================================
+function afficherAccueil() {
+  partie = null;
+  const mode = lire("kq.mode", "entrainement");
+  const best = lire("kq.best", {});
+  const erreurs = lire("kq.erreurs", []);
+  const vues = lire("kq.vues", []);
+  const total = toutesLesQuestions().length;
+  const faits = Object.keys(best).length;
+
+  let html = `
+  <header class="top">
+    <h1>Kafka : QCM & jeux</h1>
+    <p>Révisions du module Collecte & Ingestion. Les QCM globaux suivent les thèmes garantis du QCM du cours ;
+       les autres creusent un thème, tes labos, ou vont plus loin.</p>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><b>${vues.length} / ${total}</b><span>questions déjà vues</span></div>
+    <div class="stat"><b>${faits} / ${QCMS.length}</b><span>QCM terminés</span></div>
+    <div class="stat"><b>${erreurs.length}</b><span>questions à revoir</span></div>
+  </div>
+
+  <div style="margin-top:16px">
+    <div class="mode-switch">
+      <button data-mode="entrainement" class="${mode === "entrainement" ? "on" : ""}">Entraînement</button>
+      <button data-mode="examen" class="${mode === "examen" ? "on" : ""}">Examen</button>
+    </div>
+    <p class="mode-help">${mode === "entrainement"
+      ? "Entraînement : la correction et l'explication s'affichent après chaque réponse."
+      : "Examen : aucune correction pendant le QCM, tout est corrigé à la fin."}</p>
+  </div>
+
+  <section class="cat">
+    <h2><span class="dot" style="background:var(--state)"></span>Modes spéciaux</h2>
+    <p>Pour réviser ce qui coince, ou tirer des questions au hasard dans tous les QCM.</p>
+    <div class="grid">
+      <button class="card" style="--accent:var(--danger)" data-special="erreurs" ${erreurs.length ? "" : "disabled"}>
+        <h3>Mes erreurs</h3>
+        <div class="sub">Uniquement les questions ratées. Une question réussie sort de la liste.</div>
+        <div class="meta"><span>${erreurs.length} question(s)</span></div>
+      </button>
+      <button class="card" style="--accent:var(--state)" data-special="hasard">
+        <h3>20 questions au hasard</h3>
+        <div class="sub">Tirées dans tous les QCM, toutes catégories confondues.</div>
+        <div class="meta"><span>${total} questions disponibles</span></div>
+      </button>
+    </div>
+  </section>`;
+
+  CATEGORIES.forEach(cat => {
+    const qcms = QCMS.filter(q => q.categorie === cat.id);
+    html += `
+    <section class="cat">
+      <h2><span class="dot" style="background:${cat.couleur}"></span>${echapper(cat.nom)}</h2>
+      <p>${echapper(cat.desc)}</p>
+      <div class="grid">
+        ${qcms.map(q => `
+          <button class="card" style="--accent:${cat.couleur}" data-qcm="${q.id}">
+            <h3>${echapper(q.titre)}</h3>
+            <div class="sub">${echapper(q.sousTitre)}</div>
+            <div class="meta"><span>${q.questions.length} questions</span>${badgeScore(best[q.id])}</div>
+          </button>`).join("")}
+      </div>
+    </section>`;
+  });
+
+  html += `
+  <section class="cat">
+    <h2><span class="dot" style="background:var(--consumer)"></span>Mini-jeux</h2>
+    <p>Des simulations des vrais mécanismes de Kafka : tu manipules, tu prédis, tu casses.</p>
+    <div class="grid">
+      ${JEUX.map(j => j.fichier
+        ? `<a class="card" style="--accent:${j.couleur};text-decoration:none;color:inherit" href="${j.fichier}">
+             <h3>${echapper(j.titre)}</h3><div class="sub">${echapper(j.sub)}</div>
+             <div class="meta"><span>jouer →</span>${badgeDefis(j)}</div></a>`
+        : `<div class="card soon" style="--accent:${j.couleur}">
+             <h3>${echapper(j.titre)}</h3><div class="sub">${echapper(j.sub)}</div>
+             <div class="meta"><span class="badge">bientôt</span></div></div>`).join("")}
+    </div>
+  </section>
+
+  <p style="margin-top:40px;color:var(--muted);font-size:.85rem">
+    Scores et erreurs gardés dans ce navigateur uniquement.
+    <button class="btn" id="reset" style="padding:4px 10px;font-size:.8rem;margin-left:8px">Tout remettre à zéro</button>
+  </p>`;
+
+  app.innerHTML = html;
+  window.scrollTo(0, 0);
+
+  app.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { ecrire("kq.mode", b.dataset.mode); afficherAccueil(); });
+  app.querySelectorAll("[data-qcm]").forEach(b => b.onclick = () => {
+    const qcm = QCMS.find(q => q.id === b.dataset.qcm);
+    demarrer(qcm.titre, qcm.id, qcm.questions.map((q, i) => ({ ...q, id: qcm.id + "#" + i })));
+  });
+  app.querySelector('[data-special="hasard"]').onclick = () =>
+    demarrer("20 questions au hasard", null, melanger(toutesLesQuestions()).slice(0, 20));
+  const btnErr = app.querySelector('[data-special="erreurs"]');
+  if (erreurs.length) btnErr.onclick = () =>
+    demarrer("Mes erreurs", null, melanger(toutesLesQuestions().filter(q => erreurs.includes(q.id))));
+  deuxClics(document.getElementById("reset"), "Sûr ? Tout sera effacé : clique encore", () => {
+    ["kq.best", "kq.erreurs", "kq.vues", ...JEUX.map(j => j.cle), "kj.groupes.serie", "kj.partitions.enigmes"].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+    afficherAccueil();
+  });
+}
+
+// Confirmation sans confirm() (bloqué dans claude.ai) : le 1er clic change le texte du bouton,
+// un 2e clic dans les 3 secondes exécute l'action.
+function deuxClics(btn, texteConfirm, action) {
+  const texte = btn.textContent;
+  let arme = false, minuterie;
+  btn.onclick = () => {
+    if (arme) { clearTimeout(minuterie); action(); return; }
+    arme = true; btn.textContent = texteConfirm; btn.classList.add("danger");
+    minuterie = setTimeout(() => { arme = false; btn.textContent = texte; btn.classList.remove("danger"); }, 3000);
+  };
+}
+
+// =====================================================================
+// VUE 2 : une question
+// =====================================================================
+function demarrer(titre, idQcm, questions) {
+  partie = {
+    titre, idQcm,
+    mode: lire("kq.mode", "entrainement"),
+    // chaque question garde l'ordre mélangé de ses choix, pour que la correction finale corresponde à l'affichage
+    questions: questions.map(q => ({ ...q, ordre: melanger(q.choix.map((_, i) => i)) })),
+    i: 0,
+    reponses: questions.map(() => []),
+    valide: false,
+  };
+  afficherQuestion();
+}
+
+function estJuste(q, rep) {
+  return rep.length === q.ok.length && q.ok.every(i => rep.includes(i));
+}
+
+function afficherQuestion() {
+  const p = partie, q = p.questions[p.i], rep = p.reponses[p.i];
+  const multi = q.ok.length > 1;
+  const corrige = p.mode === "entrainement" && p.valide;
+  const dernier = p.i === p.questions.length - 1;
+
+  const choixHtml = q.ordre.map((iChoix, pos) => {
+    let cls = rep.includes(iChoix) ? "selected" : "";
+    if (corrige) {
+      const bon = q.ok.includes(iChoix), pris = rep.includes(iChoix);
+      cls = bon && pris ? "right" : !bon && pris ? "wrong" : bon ? "right missed" : "";
+    }
+    return `<button class="choice ${cls}" data-c="${iChoix}" ${corrige ? "disabled" : ""}>
+              <span class="letter">${LETTRES[pos]}</span><span>${md(q.choix[iChoix])}</span></button>`;
+  }).join("");
+
+  let explication = "";
+  if (corrige) {
+    const ok = estJuste(q, rep);
+    explication = `<div class="explain ${ok ? "ok" : "ko"}">
+      <div class="verdict">${ok ? "✔ Juste" : "✘ Pas tout à fait"}</div>${md(q.ex)}</div>`;
+  }
+
+  // Bouton principal : en entraînement on valide puis on passe ; en examen on passe directement.
+  let libelle, actif;
+  if (p.mode === "entrainement" && !p.valide) { libelle = "Valider"; actif = rep.length > 0; }
+  else { libelle = dernier ? "Voir les résultats" : "Question suivante →"; actif = p.mode === "examen" ? rep.length > 0 : true; }
+
+  app.innerHTML = `
+  <div class="quiz-head">
+    <h2>${echapper(p.titre)}</h2>
+    <button class="btn" id="quitter">✕ Quitter</button>
+  </div>
+  <div class="progress"><div style="width:${(p.i / p.questions.length) * 100}%"></div></div>
+  <div class="qbox">
+    <div class="qnum">
+      <span>Question ${p.i + 1} / ${p.questions.length}</span>
+      ${q.qcmTitre && !p.idQcm ? `<span class="badge">${echapper(q.qcmTitre)}</span>` : ""}
+      <span class="badge">${p.mode === "entrainement" ? "entraînement" : "examen"}</span>
+    </div>
+    <div class="qtext">${md(q.q)}</div>
+    ${q.code ? `<pre><code>${echapper(q.code)}</code></pre>` : ""}
+    ${multi ? `<div class="multi-hint">Plusieurs réponses possibles : coche toutes les bonnes.</div>` : ""}
+    <div class="choices">${choixHtml}</div>
+    ${explication}
+    <div class="actions">
+      <button class="btn" id="prec" ${p.i === 0 || p.mode === "entrainement" ? "style='visibility:hidden'" : ""}>← Précédente</button>
+      <button class="btn primary" id="suivant" ${actif ? "" : "disabled"} ${!multi && libelle === "Valider" ? "style='visibility:hidden'" : ""}>${libelle}</button>
+    </div>
+    <div class="kbd-hint">Clavier : <kbd>A</kbd>–<kbd>${LETTRES[q.choix.length - 1]}</kbd> pour ${multi ? "cocher" : "répondre"}${multi || corrige ? `, <kbd>Entrée</kbd> pour ${libelle.toLowerCase()}` : ""}.</div>
+  </div>`;
+
+  app.querySelectorAll(".choice").forEach(b => b.onclick = () => choisir(Number(b.dataset.c)));
+  document.getElementById("suivant").onclick = avancer;
+  document.getElementById("prec").onclick = () => { if (p.i > 0) { p.i--; afficherQuestion(); } };
+  deuxClics(document.getElementById("quitter"), "Quitter ? Clique encore", afficherAccueil);
+}
+
+function choisir(iChoix) {
+  const p = partie, q = p.questions[p.i];
+  if (p.mode === "entrainement" && p.valide) return;
+  if (q.ok.length > 1) {
+    const rep = p.reponses[p.i];
+    p.reponses[p.i] = rep.includes(iChoix) ? rep.filter(x => x !== iChoix) : [...rep, iChoix];
+    afficherQuestion();
+    return;
+  }
+  // Une seule bonne réponse : le clic vaut validation.
+  p.reponses[p.i] = [iChoix];
+  if (p.mode === "entrainement") { avancer(); return; }   // correction affichée tout de suite
+  // Examen : on montre le choix une fraction de seconde, puis question suivante.
+  afficherQuestion();
+  if (p.attente) return;              // double clic : un seul passage à la suite
+  p.attente = true;
+  const ici = p.i;
+  setTimeout(() => { p.attente = false; if (partie === p && p.i === ici) avancer(); }, 350);
+}
+
+function avancer() {
+  const p = partie, q = p.questions[p.i];
+  if (p.reponses[p.i].length === 0 && !(p.mode === "entrainement" && p.valide)) return;
+  if (p.mode === "entrainement" && !p.valide) {
+    p.valide = true;
+    noterQuestion(q, p.reponses[p.i]);   // en entraînement, on enregistre dès la correction
+    afficherQuestion();
+    return;
+  }
+  p.valide = false;
+  if (p.i < p.questions.length - 1) { p.i++; afficherQuestion(); }
+  else afficherResultats();
+}
+
+// Met à jour la liste des erreurs et des questions vues pour une question corrigée
+function noterQuestion(q, rep) {
+  const erreurs = new Set(lire("kq.erreurs", []));
+  const vues = new Set(lire("kq.vues", []));
+  vues.add(q.id);
+  if (estJuste(q, rep)) erreurs.delete(q.id); else erreurs.add(q.id);
+  ecrire("kq.erreurs", [...erreurs]);
+  ecrire("kq.vues", [...vues]);
+}
+
+// =====================================================================
+// VUE 3 : résultats + correction détaillée
+// =====================================================================
+function afficherResultats(filtre = "tout") {
+  const p = partie;
+  if (!p.fini) {
+    p.fini = true;
+    if (p.mode === "examen") p.questions.forEach((q, i) => noterQuestion(q, p.reponses[i]));
+  }
+  const justes = p.questions.filter((q, i) => estJuste(q, p.reponses[i])).length;
+  const ratio = justes / p.questions.length;
+
+  if (p.idQcm && !p.scoreEnregistre) {
+    const best = lire("kq.best", {});
+    if (best[p.idQcm] === undefined || ratio > best[p.idQcm]) best[p.idQcm] = ratio;
+    ecrire("kq.best", best);
+    p.scoreEnregistre = true;
+  }
+
+  const pct = Math.round(ratio * 100);
+  const couleur = pct >= 80 ? "var(--ok)" : pct >= 50 ? "var(--state)" : "var(--danger)";
+  const ratees = p.questions.filter((q, i) => !estJuste(q, p.reponses[i]));
+
+  const items = p.questions.map((q, i) => ({ q, rep: p.reponses[i], ok: estJuste(q, p.reponses[i]), n: i + 1 }))
+    .filter(x => filtre === "tout" || !x.ok)
+    .map(({ q, rep, ok, n }) => {
+      const texte = idx => idx.length ? idx.map(c => md(q.choix[c])).join(" <br>+ ") : "<em>aucune</em>";
+      return `<div class="review-item ${ok ? "" : "ko"}">
+        <div class="qnum"><span>${ok ? "✔" : "✘"} Question ${n}</span></div>
+        <div class="qtext" style="font-size:1rem">${md(q.q)}</div>
+        ${q.code ? `<pre><code>${echapper(q.code)}</code></pre>` : ""}
+        ${ok ? "" : `<div class="ans"><span class="lbl">Ta réponse :</span> ${texte(rep)}</div>`}
+        <div class="ans"><span class="lbl">Bonne réponse :</span> ${texte(q.ok)}</div>
+        <div class="explain ${ok ? "ok" : "ko"}">${md(q.ex)}</div>
+      </div>`;
+    }).join("");
+
+  app.innerHTML = `
+  <div class="quiz-head"><h2>${echapper(p.titre)} : résultats</h2></div>
+  <div class="qbox" style="text-align:center">
+    <p class="score-big" style="color:${couleur}">${justes} / ${p.questions.length}</p>
+    <p style="color:var(--muted);margin:0">${pct} % de bonnes réponses${ratees.length ? ` · ${ratees.length} question(s) ajoutée(s) à « Mes erreurs »` : ""}</p>
+    <div class="actions" style="justify-content:center">
+      <button class="btn" id="accueil">← Accueil</button>
+      <button class="btn" id="refaire">Refaire ce QCM</button>
+      ${ratees.length ? `<button class="btn primary" id="refaireErr">Refaire mes ${ratees.length} erreur(s)</button>` : ""}
+    </div>
+  </div>
+  <div class="filter-row">
+    <button class="btn ${filtre === "tout" ? "primary" : ""}" data-f="tout">Toutes les questions</button>
+    <button class="btn ${filtre === "ko" ? "primary" : ""}" data-f="ko">Seulement les erreurs</button>
+  </div>
+  <div class="review">${items || "<p style='color:var(--muted)'>Aucune erreur 🎉</p>"}</div>`;
+  window.scrollTo(0, 0);
+
+  document.getElementById("accueil").onclick = afficherAccueil;
+  document.getElementById("refaire").onclick = () => demarrer(p.titre, p.idQcm, p.questions);
+  const re = document.getElementById("refaireErr");
+  if (re) re.onclick = () => demarrer(p.titre + " (erreurs)", null, ratees);
+  app.querySelectorAll("[data-f]").forEach(b => b.onclick = () => afficherResultats(b.dataset.f));
+}
+
+// ---------- clavier : A, B, C… pour choisir, Entrée pour valider / passer ----------
+document.addEventListener("keydown", e => {
+  if (!partie || partie.fini || e.ctrlKey || e.metaKey || e.altKey) return;
+  const q = partie.questions[partie.i];
+  const pos = LETTRES.indexOf(e.key.toUpperCase());
+  if (pos >= 0 && pos < q.ordre.length) { choisir(q.ordre[pos]); e.preventDefault(); }
+  else if (e.key === "Enter") { const b = document.getElementById("suivant"); if (b && !b.disabled) { avancer(); e.preventDefault(); } }
+});
+
+afficherAccueil();
+</script>
+</body>
+</html>

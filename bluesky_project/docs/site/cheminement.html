@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cheminement · Bluesky × Kafka</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="vendor/atom-one-dark.min.css">
+<script src="vendor/highlight.min.js"></script>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+
+<!-- ===================== NAVBAR ===================== -->
+<nav class="nav">
+  <a class="brand" href="api-exploration.html"><span>Bluesky × Kafka</span></a>
+  <div class="dropdown" id="dd">
+    <button class="dd-btn" onclick="document.getElementById('dd').classList.toggle('open')">Pages ▾</button>
+    <div class="dd-menu">
+      <a href="architecture.html" style="--c:var(--green)"><i></i>Architecture animée</a>
+      <a href="cheminement.html" class="actif" style="--c:var(--teal)"><i></i>Cheminement</a>
+      <a href="api-exploration.html" style="--c:var(--sky)"><i></i>M0 — API exploration</a>
+      <a href="m1-producer.html" style="--c:var(--violet)"><i></i>M1 — Faire entrer Bluesky dans Kafka</a>
+      <a href="dashboard-api.html" style="--c:var(--pink)"><i></i>A2 — Backend du dashboard (api.py)</a>
+      <a href="m2-stockage.html" style="--c:#6366f1"><i></i>M2 — Stocker sans perte ni doublon</a>
+      <a href="m3-lag.html" style="--c:var(--red)"><i></i>M3 — Le lag et plusieurs consumers</a>
+      <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
+      <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+    </div>
+  </div>
+</nav>
+
+<main class="page">
+  <h1>Cheminement</h1>
+  <p class="sous-titre">Tout ce qu'on fait, dans l'ordre réel : commandes au terminal, fichiers YAML, fichiers Python.
+    Clique sur « détail » pour la commande complète, le pourquoi et ce qu'on observe.</p>
+
+  <div class="legende">
+    <span class="badge fait">✔ fait</span>
+    <span class="badge pret">✎ écrit, pas encore lancé</span>
+    <span class="badge afaire">○ à faire</span>
+    <span class="tag t-term">Terminal</span>
+    <span class="tag t-yaml">YAML</span>
+    <span class="tag t-py">Python</span>
+    <span class="tag t-dec">Décision</span>
+  </div>
+
+  <div class="lignage">
+
+    <!-- ========== ÉTAPE 1 ========== -->
+    <div class="etape fait" style="--c:#3776ab">
+      <div class="etape-emoji">🐍</div>
+      <div class="etape-tete"><span class="etape-num">1</span><b>Préparer Python</b>
+        <span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">22/11 et 28/11</span></div>
+      <p class="pourquoi">Un environnement Python à part pour le projet, avec les 2 bibliothèques dont on a besoin.</p>
+      <pre class="json language-bash">python3 -m venv .venv && source .venv/bin/activate
+pip install confluent-kafka websockets</pre>
+      <button class="btn-detail" onclick="ouvrirEtape('d1')">détail →</button>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 2 ========== -->
+    <div class="etape fait" style="--c:var(--sky)">
+      <div class="etape-emoji">🔭</div>
+      <div class="etape-tete"><span class="etape-num">2</span><b>Explorer la source avec <code>explorer.py</code> (M0)</b>
+        <span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">28/11 → 30/11</span></div>
+      <p class="pourquoi">Regarder les vraies données de Jetstream <b>avant</b> d'écrire le producer, pour choisir la clé et l'<code>event_id</code> avec des preuves.<br>
+        On écrit pour ça un script d'observation, <code>bluesky_project/m0_exploration/explorer.py</code>, qui ne touche pas à Kafka. Il a 3 modes :</p>
+      <pre class="json language-bash">python bluesky_project/m0_exploration/explorer.py capture 30   # 30 s de flux brut → data/capture.jsonl
+python bluesky_project/m0_exploration/explorer.py analyser     # inventaire de la capture
+python bluesky_project/m0_exploration/explorer.py cursor       # rejeu « dans le passé » (reporté en M7)</pre>
+      <button class="btn-detail" onclick="ouvrirEtape('d2')">détail →</button>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 3 ========== -->
+    <div class="etape fait" style="--c:var(--violet)">
+      <div class="etape-emoji">🧭</div>
+      <div class="etape-tete"><span class="etape-num">3</span><b>Décider le topic, la clé, l'enveloppe</b>
+        <span class="tag t-dec">Décision</span><span class="badge fait">✔ fait</span><span class="date">01/12</span></div>
+      <p class="pourquoi">Le nombre de partitions ne se réduit jamais et la clé décide de l'ordre : on choisit avant de créer quoi que ce soit.</p>
+      <table class="mini">
+        <tr><td>Topic</td><td><code>bluesky.jetstream.v1</code>, 6 partitions, 24 h, zstd</td></tr>
+        <tr><td>Clé</td><td><code>did</code> → un compte toujours dans la même partition</td></tr>
+        <tr><td>event_id</td><td>sha256 de <code>did|collection|rkey|rev</code></td></tr>
+      </table>
+      <a class="btn-detail" href="m1-producer.html">page M1 →</a>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 4 ========== -->
+    <div class="etape fait" style="--c:#2496ed">
+      <div class="etape-emoji">🐳</div>
+      <div class="etape-tete"><span class="etape-num">4</span><b>Lancer Kafka dans un conteneur</b>
+        <span class="tag t-yaml">YAML</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">04/12 → 05/12</span></div>
+      <p class="pourquoi">Kafka (le <b>broker</b>) tourne dans un conteneur Docker, décrit dans <code>bluesky_project/docker-compose.yml</code>.</p>
+      <pre class="json language-bash">cd bluesky_project && docker compose up -d   # crée et démarre le conteneur</pre>
+      <button class="btn-detail" onclick="ouvrirEtape('d4')">détail →</button>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 5 ========== -->
+    <div class="etape fait" style="--c:var(--green)">
+      <div class="etape-emoji">🗂️</div>
+      <div class="etape-tete"><span class="etape-num">5</span><b>Créer le topic</b>
+        <span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">05/12</span></div>
+      <p class="pourquoi">Le broker refuse de créer un topic tout seul : on le crée à la main, et c'est là qu'on choisit ses réglages :<br>
+        <b>6 partitions</b>, <b>réplication 1</b> (une seule copie, on n'a qu'un broker), rétention 24 h.</p>
+      <pre class="json language-bash">docker exec bluesky-kafka kafka-topics --bootstrap-server localhost:9092 \
+  --create --topic bluesky.jetstream.v1 --partitions 6 --replication-factor 1 \
+  --config retention.ms=86400000 --config segment.ms=3600000</pre>
+      <button class="btn-detail" onclick="ouvrirEtape('d5')">détail →</button>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 6 ========== -->
+    <div class="etape fait" style="--c:var(--pink)">
+      <div class="etape-emoji">✍️</div>
+      <div class="etape-tete"><span class="etape-num">6</span><b>Écrire <code>producer.py</code></b>
+        <span class="tag t-py">Python</span><span class="badge fait">✔ écrit et lu</span><span class="date">01/12 → 04/12</span></div>
+      <p class="pourquoi">Le script qui écoute Jetstream, met chaque message dans l'enveloppe et l'écrit dans le topic avec la clé <code>did</code>.</p>
+      <pre class="json language-python">producer.produce(TOPIC, key=e["did"], value=valeur, callback=on_delivery)</pre>
+      <a class="btn-detail" href="producer.html">producer.py en détail →</a>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 7 ========== -->
+    <div class="etape fait" style="--c:var(--orange)">
+      <div class="etape-emoji">🚀</div>
+      <div class="etape-tete"><span class="etape-num">7</span><b>Premier lancement (30 s)</b>
+        <span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">05/12</span></div>
+      <p class="pourquoi">Faire tourner le producer pour de vrai, sur une durée courte, et lire ses stats.</p>
+      <pre class="json language-bash">python bluesky_project/producer/producer.py --duree 30</pre>
+      <button class="btn-detail" onclick="ouvrirEtape('d7')">détail →</button>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 8 ========== -->
+    <div class="etape fait" style="--c:var(--teal)">
+      <div class="etape-emoji">🔍</div>
+      <div class="etape-tete"><span class="etape-num">8</span><b>Vérifier dans Kafka</b>
+        <span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">05/12</span></div>
+      <p class="pourquoi">Ne pas croire le producer sur parole : demander au broker combien de messages il a dans chaque partition.</p>
+      <pre class="json language-bash">docker exec bluesky-kafka kafka-get-offsets --bootstrap-server localhost:9092 --topic bluesky.jetstream.v1</pre>
+      <button class="btn-detail" onclick="ouvrirEtape('d8')">détail →</button>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 9 ========== -->
+    <div class="etape fait" style="--c:#0ea5e9">
+      <div class="etape-emoji">📺</div>
+      <div class="etape-tete"><span class="etape-num">9</span><b>Premier consumer : le dashboard (A1)</b>
+        <span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">06–07/12</span></div>
+      <p class="pourquoi">Voir les messages ressortir de Kafka. Lecture seule, sans commit : il affiche le direct et ne stocke rien.
+        Labo : 6 consumers dans le même groupe → une partition chacun.</p>
+      <pre class="json language-bash">python bluesky_project/consumers/dashboard/test-terminal.py   # + producer.py dans un 2e terminal</pre>
+      <button class="btn-detail" onclick="ouvrirEtape('d9')">détail →</button>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 10 ========== -->
+    <div class="etape fait" style="--c:var(--pink)">
+      <div class="etape-emoji">🌐</div>
+      <div class="etape-tete"><span class="etape-num">10</span><b>Le dashboard dans le navigateur (A2)</b>
+        <span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">07/12 → 17/12</span></div>
+      <p class="pourquoi">Le navigateur ne parle pas Kafka : un backend FastAPI (<code>consumers/dashboard/api.py</code>) lit le topic et pousse chaque événement aux onglets par WebSocket.<br>
+        1 processus, 2 threads (Kafka bloquant / boucle asyncio), un pont entre les deux. Résultat : autant d'onglets qu'on veut, <b>1 seul consumer</b>.</p>
+      <pre class="json language-bash">uvicorn api:app --app-dir bluesky_project/consumers/dashboard --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 2
+# puis http://127.0.0.1:8000/ dans le navigateur, et producer.py dans un autre terminal</pre>
+      <a class="btn-detail" href="dashboard-api.html">la page complète : schéma, ordre d'exécution, sorties réelles →</a>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 11 ========== -->
+    <div class="etape fait" style="--c:#6366f1">
+      <div class="etape-emoji">📥</div>
+      <div class="etape-tete"><span class="etape-num">11</span><b>Stocker sans perte ni doublon : <code>consumer.py</code> (M2)</b>
+        <span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">17/12 → 18/12</span></div>
+      <p class="pourquoi">Groupe <code>g_stockage</code> : lit le topic et écrit chaque événement dans SQLite. <b>Écriture PUIS commit</b> (at-least-once) + <code>INSERT OR IGNORE</code> sur <code>event_id</code> = chaque événement <b>exactement une fois</b> en base.<br>
+        3 labos <code>kill -9</code> : reprise au bon offset, doublon relu puis ignoré, perte silencieuse avec le mauvais ordre.</p>
+      <pre class="json language-bash">python bluesky_project/consumers/stockage/consumer.py                                  # normal
+python bluesky_project/consumers/stockage/consumer.py --crash-apres 100                # labo doublon
+python bluesky_project/consumers/stockage/consumer.py --commit-avant --crash-apres 100 # labo perte</pre>
+      <button class="btn-detail" onclick="ouvrirEtape('d11')">détail : les 3 labos →</button>
+      <a class="btn-detail" href="m2-stockage.html">la page M2 →</a>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 12 ========== -->
+    <div class="etape fait" style="--c:var(--red)">
+      <div class="etape-emoji">📈</div>
+      <div class="etape-tete"><span class="etape-num">12</span><b>Le lag, et plusieurs consumers (M3)</b>
+        <span class="tag t-yaml">YAML</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">18/12 → 19/12</span></div>
+      <p class="pourquoi">Kafka UI ajouté (2ᵉ listener <code>DOCKER://kafka:29092</code>). Consumer arrêté + producer 30 s → <b>lag 13 898</b> = livrés ; rattrapage ~110 msg/s.<br>
+        3 consumers du même groupe → 2 partitions chacun, ~195 msg/s : pas ×3, car SQLite n'a qu'un écrivain. Le goulot passe à la destination.</p>
+      <pre class="json language-bash">cd bluesky_project &amp;&amp; docker compose up -d     # Kafka + Kafka UI → http://127.0.0.1:8080
+python bluesky_project/consumers/stockage/consumer.py   # × 3 terminaux = 3 membres de g_stockage</pre>
+      <a class="btn-detail" href="m3-lag.html">la page M3 →</a>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== LA SUITE ========== -->
+    <div class="etape afaire suite" style="--c:#64748b">
+      <div class="etape-emoji">🗺️</div>
+      <div class="etape-tete"><span class="etape-num">…</span><b>La suite</b><span class="badge afaire">○ à faire</span></div>
+      <p class="pourquoi">M4 routage, stats, alertes · M5 performance · M6 robustesse (DLQ, versioning) · M7 reprise après crash (cursor) · M8 bonus · A3 l'app en React.</p>
+    </div>
+
+  </div>
+</main>
+
+<!-- ===================== MODALE ===================== -->
+<div class="modale" id="modale" onclick="if(event.target===this)this.classList.remove('ouverte')">
+  <div class="modale-boite" id="m-boite" style="--c:var(--teal)">
+    <button class="fermer" onclick="document.getElementById('modale').classList.remove('ouverte')">×</button>
+    <div id="m-corps"></div>
+  </div>
+</div>
+
+<!-- ===== Détail étape 1 ===== -->
+<template id="d1">
+  <h3>1. Préparer Python</h3>
+  <h4>Pourquoi</h4>
+  <p>Un <b>environnement virtuel</b> (<code>.venv</code>) = un dossier avec son propre Python et ses propres bibliothèques.
+    Comme le <code>node_modules</code> d'un projet JS : ce qu'on installe ici ne touche pas au Python du système.</p>
+  <h4>Ce qu'on a tapé (depuis <code>~/data-ingestion-lab</code>)</h4>
+  <pre class="json language-bash">python3 -m venv .venv            # crée le dossier .venv
+source .venv/bin/activate        # à refaire dans CHAQUE nouveau terminal
+pip install confluent-kafka      # 22/11 : le client Kafka (2.16.2), basé sur librdkafka (écrit en C)
+pip install websockets           # 28/11 : pour se connecter à Jetstream</pre>
+  <h4>Ce qu'on observe</h4>
+  <p>Le prompt commence par <code>(.venv)</code>. Si on l'oublie : <code>ModuleNotFoundError: No module named 'confluent_kafka'</code>.</p>
+</template>
+
+<!-- ===== Détail étape 2 ===== -->
+<template id="d2">
+  <h3>2. Explorer la source avec <code>explorer.py</code> (M0)</h3>
+  <h4>Pourquoi</h4>
+  <p>On ne choisit pas une clé de partition ou un <code>event_id</code> au hasard : on regarde d'abord des milliers de vrais messages.</p>
+  <h4>Le fichier : <code>bluesky_project/m0_exploration/explorer.py</code> (écrit le 28/11)</h4>
+  <table>
+    <tr><th>Mode</th><th>Ce qu'il fait</th><th>Réseau ?</th></tr>
+    <tr><td><code>capture 30</code></td><td>se connecte en WebSocket à Jetstream et écrit chaque message brut, une ligne JSON par message, dans <code>data/capture.jsonl</code> (ignoré par Git)</td><td>oui</td></tr>
+    <tr><td><code>analyser</code></td><td>relit le fichier et affiche 9 sections : volume, <code>kind</code>, collection × opération, structure, champs optionnels, clé <code>did</code> vs <code>collection</code>, unicité pour l'<code>event_id</code>, langues / hashtags, horloges</td><td>non</td></tr>
+    <tr><td><code>cursor</code></td><td>se reconnecte avec <code>?cursor=</code> pour vérifier qu'on peut relire le passé</td><td>oui (pas encore lancé : M7)</td></tr>
+  </table>
+  <p class="note">Il n'écrit rien dans Kafka et n'affiche jamais le texte des posts : seulement la <b>structure</b> (noms de champs, types, comptages).</p>
+  <h4>Ce qu'on a tapé</h4>
+  <pre class="json language-bash">python bluesky_project/m0_exploration/explorer.py capture 30   # enregistre 30 s de flux brut dans data/capture.jsonl
+python bluesky_project/m0_exploration/explorer.py analyser     # inventaire de la capture (rien n'est envoyé sur le réseau)</pre>
+  <h4>Ce qu'on a observé</h4>
+  <table>
+    <tr><td>Clé <code>did</code></td><td>4 127 comptes ; le plus actif = 4,4 % du flux → répartition correcte</td></tr>
+    <tr><td>Clé <code>collection</code></td><td>les likes = 55 % → une partition surchargée (hot partition) → rejetée</td></tr>
+    <tr><td><code>did + rev</code></td><td>100 collisions : un commit peut contenir plusieurs actions → on ajoute <code>collection</code> et <code>rkey</code></td></tr>
+    <tr><td><code>createdAt</code></td><td>de −1 671 s à +71 190 s d'écart → on prend <code>time_us</code> comme <code>event_time</code></td></tr>
+  </table>
+  <p><a href="api-exploration.html">Tout le détail : page M0 →</a></p>
+</template>
+
+<!-- ===== Détail étape 4 ===== -->
+<template id="d4">
+  <h3>4. Lancer Kafka dans un conteneur</h3>
+  <h4>Pourquoi un conteneur</h4>
+  <p>Kafka est un programme Java avec ses dépendances. Dans un conteneur, on le lance avec une seule commande, sans rien installer dans WSL,
+    et on limite sa RAM. Le fichier <code>docker-compose.yml</code> décrit le conteneur ; <code>docker compose up -d</code> le crée et le démarre.</p>
+  <h4>Le fichier : <code>bluesky_project/docker-compose.yml</code></h4>
+  <table>
+    <tr><th>Bloc</th><th>Rôle</th></tr>
+    <tr><td><code>image</code>, <code>container_name</code>, <code>mem_limit</code></td><td>quel Kafka, son nom, sa RAM maximale (1 Go)</td></tr>
+    <tr><td>Identité (<code>NODE_ID</code>, <code>PROCESS_ROLES</code>, <code>CLUSTER_ID</code>)</td><td>un seul nœud qui est à la fois broker (stocke les messages) et controller (tient les métadonnées) : mode KRaft, sans ZooKeeper</td></tr>
+    <tr><td>Ports (<code>LISTENERS</code>, <code>ADVERTISED_LISTENERS</code>)</td><td>9092 pour les clients, 9093 pour le controller ; l'adresse annoncée aux clients est <code>localhost:9092</code></td></tr>
+    <tr><td><code>…REPLICATION_FACTOR: 1</code></td><td>un seul broker → une seule copie possible des topics internes</td></tr>
+    <tr><td><code>AUTO_CREATE_TOPICS_ENABLE: "false"</code></td><td>pas de topic créé tout seul : on les crée à la main (étape 5)</td></tr>
+    <tr><td><code>HEAP_OPTS</code></td><td>la mémoire Java (512 Mo max) reste sous le <code>mem_limit</code>, sinon le conteneur serait tué</td></tr>
+    <tr><td><code>ports</code></td><td><code>127.0.0.1:9092</code> : joignable depuis cette machine seulement</td></tr>
+    <tr><td><code>volumes</code></td><td>les messages et métadonnées sont dans un volume Docker : ils survivent à un arrêt du conteneur</td></tr>
+  </table>
+  <details><summary><b>Voir le fichier complet</b></summary>
+  <pre class="json language-yaml"># Kafka dédié au projet Bluesky : un seul nœud, broker + controller (mode KRaft, sans ZooKeeper).
+# Copie du compose de kafka/ (lab-kafka), avec un nom, un volume et un CLUSTER_ID à lui.
+# Lancer depuis bluesky_project/ : docker compose up -d
+# Prérequis : lab-kafka arrêté (docker stop lab-kafka), sinon le port 9092 est déjà pris.
+
+name: bluesky                               # nom du projet compose (sinon : le nom du dossier, &quot;bluesky_project&quot;)
+
+services:
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0      # même image que lab-kafka (déjà téléchargée)
+    container_name: bluesky-kafka
+    mem_limit: 1g                           # le conteneur ne peut pas dépasser 1 Go de RAM
+
+    environment:
+      # --- Identité du nœud
+      KAFKA_NODE_ID: 1                      # numéro de ce nœud dans le cluster
+      KAFKA_PROCESS_ROLES: broker,controller  # stocke les messages ET tient les métadonnées
+      CLUSTER_ID: &quot;CqUmPgO_QoSW8q4Y1yk7fA&quot;  # nouvel id (pas celui de lab-kafka) ; écrit dans le volume au 1er démarrage : ne plus le changer
+
+      # --- Le controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093  # les controllers : le nœud 1, à kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER   # le port étiqueté CONTROLLER sert au rôle controller
+
+      # --- Les ports
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093  # 9092 pour les clients, 9093 pour le controller
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092  # l&#x27;adresse donnée aux clients : producer.py (WSL) se connecte à localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT  # sans chiffrement ni mot de passe
+
+      # --- Un seul nœud : une seule copie possible pour les topics internes
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+      # --- Nouveau par rapport à lab-kafka : pas de création automatique de topic.
+      # Un produce() vers un topic inexistant échoue au lieu de créer un topic à 1 partition / 7 jours.
+      # (verifier_topic dans producer.py fait déjà ce contrôle côté script ; ici c&#x27;est le broker qui refuse.)
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: &quot;false&quot;
+
+      # --- Mémoire Java sous le mem_limit (par défaut 1 Go : le conteneur serait tué)
+      KAFKA_HEAP_OPTS: &quot;-Xms256m -Xmx512m&quot;
+
+    ports:
+      - &quot;127.0.0.1:9092:9092&quot;               # joignable seulement depuis cette machine
+
+    volumes:
+      - kafka-data:/var/lib/kafka/data      # meta.properties, métadonnées et messages
+
+volumes:
+  kafka-data:                               # avec name: bluesky → volume Docker &quot;bluesky_kafka-data&quot;
+</pre></details>
+  <h4>Ce qu'on tape</h4>
+  <pre class="json language-bash">cd ~/data-ingestion-lab/bluesky_project
+docker compose up -d                  # -d : en arrière-plan
+docker ps                             # bluesky-kafka doit être « Up »
+docker logs bluesky-kafka | tail -5   # on cherche « Kafka Server started »</pre>
+  <h4>📌 Notre particularité : un Kafka dédié au projet</h4>
+  <p>Un Kafka tournait déjà : <code>lab-kafka</code>, monté le 22/11 pour les labos du cours (topics <code>velib</code>, <code>velib-commune</code>, <code>commandes</code>, <code>demo-groupes</code>).
+    Un broker peut très bien héberger les topics de plusieurs projets. On en crée quand même un pour Bluesky : le projet devient <b>autonome</b>.</p>
+  <table>
+    <tr><th>Réglage</th><th>lab-kafka</th><th>bluesky-kafka</th><th>Pourquoi</th></tr>
+    <tr><td><code>container_name</code></td><td>lab-kafka</td><td>bluesky-kafka</td><td>deux conteneurs ne peuvent pas avoir le même nom</td></tr>
+    <tr><td>volume</td><td>kafka_kafka-data</td><td>bluesky_kafka-data</td><td>données séparées : les topics velib ne passent pas dans le nouveau</td></tr>
+    <tr><td><code>CLUSTER_ID</code></td><td>MkU3OEVB…</td><td>CqUmPgO_…</td><td>un nouvel identifiant, écrit dans le volume au 1er démarrage</td></tr>
+    <tr><td><code>AUTO_CREATE_TOPICS_ENABLE</code></td><td>true (défaut)</td><td><b>false</b></td><td>nouveau</td></tr>
+  </table>
+  <p>Même port <code>127.0.0.1:9092</code> → il faut arrêter <code>lab-kafka</code> <b>avant</b> <code>docker compose up -d</code>. Avantage : <code>producer.py</code> ne change pas.</p>
+  <pre class="json language-bash">docker stop lab-kafka   # arrête sans supprimer : docker start lab-kafka pour revenir</pre>
+  <h4>Ce qu'on a observé (05/12)</h4>
+  <pre class="json language-bash">$ docker stop lab-kafka
+lab-kafka
+$ docker ps -a --filter name=lab-kafka
+… Exited (143) 29 seconds ago   lab-kafka      # 143 = 128 + 15 (SIGTERM) : arrêt propre
+$ docker compose up -d --force-recreate
+ ✔ Container bluesky-kafka  Started
+$ docker ps --filter name=bluesky-kafka
+… Up 5 seconds   127.0.0.1:9092->9092/tcp   bluesky-kafka</pre>
+  <p>Logs : <code>Kafka Server started</code>. <code>kafka-topics --list</code> : vide (Kafka neuf). RAM : 327 Mo / 1 Go.</p>
+  <div class="alerte" style="--c:var(--red)"><b>⚠️ Ce qui a cassé au premier essai :</b> <code>docker compose up -d</code> lancé alors que <code>lab-kafka</code> tenait encore le port 9092.
+    <table>
+      <tr><td>1</td><td>le démarrage échoue (port déjà pris) ; Docker débranche le réseau pour annuler ; le conteneur reste à <code>Created</code></td></tr>
+      <tr><td>2</td><td>après <code>docker stop lab-kafka</code>, un nouveau <code>up -d</code> <b>démarre</b> ce conteneur tel quel, <b>sans réseau</b></td></tr>
+      <tr><td>3</td><td>symptômes : colonne PORTS vide ; logs <code>java.net.UnknownHostException: kafka</code> en boucle (le nom <code>kafka</code> du controller n'est résolu que par le DNS du réseau Docker)</td></tr>
+      <tr><td>4</td><td>solution : <code>docker compose up -d --force-recreate</code> (conteneur neuf, volume gardé)</td></tr>
+    </table>
+    Autre piège : une sortie de <code>docker ps</code> coupée au copier-coller nous a fait croire que <code>lab-kafka</code> était arrêté. Vérifier avec <code>docker ps -a --filter name=…</code>.</div>
+</template>
+
+<!-- ===== Détail étape 5 ===== -->
+<template id="d5">
+  <h3>5. Créer le topic</h3>
+  <h4>La commande, morceau par morceau</h4>
+  <pre class="json language-bash">docker exec bluesky-kafka kafka-topics --bootstrap-server localhost:9092 \
+  --create --topic bluesky.jetstream.v1 --partitions 6 --replication-factor 1 \
+  --config retention.ms=86400000 --config segment.ms=3600000</pre>
+  <table>
+    <tr><td><code>docker exec bluesky-kafka</code></td><td>lance une commande <b>à l'intérieur</b> du conteneur Kafka</td></tr>
+    <tr><td><code>kafka-topics</code></td><td>l'outil en ligne de commande de Kafka pour gérer les topics</td></tr>
+    <tr><td><code>--bootstrap-server localhost:9092</code></td><td>le broker à contacter (vu depuis l'intérieur du conteneur)</td></tr>
+    <tr><td><code>--partitions 6</code></td><td>P0 à P5</td></tr>
+    <tr><td><code>--replication-factor 1</code></td><td>une seule copie : on n'a qu'un broker</td></tr>
+    <tr><td><code>retention.ms=86400000</code></td><td>messages gardés 24 h</td></tr>
+    <tr><td><code>segment.ms=3600000</code></td><td>un nouveau fichier de segment chaque heure → la suppression à 24 h se fait par morceaux d'1 h</td></tr>
+  </table>
+  <h4>Vérifier</h4>
+  <pre class="json language-bash">docker exec bluesky-kafka kafka-topics --bootstrap-server localhost:9092 --describe --topic bluesky.jetstream.v1</pre>
+  <h4>Ce qu'on a observé (05/12)</h4>
+  <pre class="json language-bash">WARNING: Due to limitations in metric names, topics with a period ('.') or underscore ('_') could collide. …
+Created topic bluesky.jetstream.v1.
+
+Topic: bluesky.jetstream.v1  PartitionCount: 6  ReplicationFactor: 1  Configs: retention.ms=86400000,segment.ms=3600000
+  Partition: 0  Leader: 1  Replicas: 1  Isr: 1
+  …
+  Partition: 5  Leader: 1  Replicas: 1  Isr: 1</pre>
+  <table>
+    <tr><td><code>WARNING … period / underscore</code></td><td>dans les noms de métriques, Kafka remplace <code>.</code> par <code>_</code> : <code>a.b</code> et <code>a_b</code> deviendraient le même nom. On n'utilise que des points → aucun risque</td></tr>
+    <tr><td><code>Leader: 1</code></td><td>le broker qui reçoit les écritures et les lectures de cette partition : le nœud 1, le seul</td></tr>
+    <tr><td><code>Replicas: 1</code></td><td>les brokers qui ont une copie : seulement le 1 (réplication 1)</td></tr>
+    <tr><td><code>Isr: 1</code></td><td><i>In-Sync Replicas</i> : les copies à jour. Avec 3 brokers, une copie en retard sortirait de cette liste</td></tr>
+  </table>
+</template>
+
+<!-- ===== Détail étape 7 ===== -->
+<template id="d7">
+  <h3>7. Premier lancement (30 s)</h3>
+  <pre class="json language-bash">source .venv/bin/activate
+python bluesky_project/producer/producer.py --duree 30</pre>
+  <h4>Ce qu'on doit observer</h4>
+  <table>
+    <tr><td>toutes les 5 s</td><td>une ligne de stats : débit (~300–450 msg/s), livrés, erreurs, illisibles, répartition <code>P0:… P5:…</code></td></tr>
+    <tr><td>à la fin</td><td><code>flush</code> renvoie <b>0</b> et <code>erreurs = 0</code> → rien de perdu</td></tr>
+    <tr><td>les 6 partitions</td><td>à peu près le même nombre de messages chacune (la clé <code>did</code> répartit bien)</td></tr>
+  </table>
+  <h4>Sortie réelle (05/12)</h4>
+  <pre class="json language-bash">%4|…|GETPID|rdkafka#producer-1| [thrd:main]: Failed to acquire idempotence PID from broker localhost:9092/1: Broker: Coordinator load in progress: retrying
+Connecté à Jetstream
+ 353 évts/s | reçus 1771 | livrés 1770 | erreurs 0 | illisibles 0 | P0:280 P1:287 P2:305 P3:275 P4:304 P5:319
+ 422 évts/s | reçus 3882 | livrés 3868 | …
+ 388 évts/s | reçus 5842 | livrés 5841 | …
+ 443 évts/s | reçus 8055 | livrés 8048 | …
+ 411 évts/s | reçus 10143 | livrés 10142 | erreurs 0 | illisibles 0 | P0:1604 P1:1571 P2:1735 P3:1766 P4:1676 P5:1790
+Arrêt. reçus 12270 | livrés 12270 | erreurs 0 | illisibles 0 | non envoyés 0</pre>
+  <table>
+    <tr><td><b>Rien de perdu</b></td><td>12 270 reçus = 12 270 livrés, <code>erreurs 0</code>, <code>non envoyés 0</code> (flush)</td></tr>
+    <tr><td>Pendant la course</td><td><code>reçus</code> un peu au-dessus de <code>livrés</code> (1 à 14 d'écart) : le dernier paquet est encore en route</td></tr>
+    <tr><td>Répartition</td><td>de 1 571 à 1 790 par partition (moyenne 1 690) : la clé <code>did</code> répartit bien</td></tr>
+    <tr><td>Débit</td><td>350 à 445 évts/s, comme mesuré en M0</td></tr>
+    <tr><td><code>%4 … GETPID … Coordinator load in progress: retrying</code></td><td>avertissement (<code>%4</code> = niveau warning) : avec <code>enable.idempotence</code>, le producer demande d'abord un <b>producerId</b> au broker. Sur un Kafka tout neuf, la partie du broker qui les distribue (le coordinateur de transactions) finissait de démarrer → librdkafka a réessayé, puis a obtenu son PID</td></tr>
+  </table>
+</template>
+
+<!-- ===== Détail étape 8 ===== -->
+<template id="d8">
+  <h3>8. Vérifier dans Kafka</h3>
+  <pre class="json language-bash">docker exec bluesky-kafka kafka-get-offsets --bootstrap-server localhost:9092 --topic bluesky.jetstream.v1</pre>
+  <p>Affiche une ligne par partition : <code>topic:partition:offset</code>. L'offset affiché est le <b>high watermark</b>, l'offset juste après le dernier message.
+    Sur un topic neuf, c'est donc le nombre de messages de la partition.</p>
+  <h4>Ce qu'on doit observer</h4>
+  <p>La somme des 6 offsets = le total <code>livrés</code> affiché par le producer.</p>
+  <h4>Sortie réelle (05/12)</h4>
+  <pre class="json language-bash">bluesky.jetstream.v1:0:1970
+bluesky.jetstream.v1:1:1922
+bluesky.jetstream.v1:2:2081
+bluesky.jetstream.v1:3:2158
+bluesky.jetstream.v1:4:2010
+bluesky.jetstream.v1:5:2129</pre>
+  <div class="alerte" style="--c:var(--green)"><b>✔ 1 970 + 1 922 + 2 081 + 2 158 + 2 010 + 2 129 = 12 270</b> = exactement les <code>livrés</code> du producer.
+    Le broker a bien tout ce que le producer dit avoir livré : ni perte, ni doublon.</div>
+  <h4>Rappel : les watermarks</h4>
+  <table>
+    <tr><td><b>low watermark</b></td><td>offset du plus vieux message encore présent (0 ici ; montera quand la rétention de 24 h supprimera des segments)</td></tr>
+    <tr><td><b>high watermark</b></td><td>offset juste après le dernier message (= la prochaine place libre). Messages présents = high − low</td></tr>
+    <tr><td><b>lag</b> d'un consumer</td><td>high watermark − offset où en est le consumer : son retard</td></tr>
+  </table>
+</template>
+
+<!-- ===== Détail étape 9 ===== -->
+<template id="d9">
+  <h3>9. Premier consumer : le dashboard (A1)</h3>
+  <p>Fichier : <code>bluesky_project/consumers/dashboard/test-terminal.py</code> (s'appelait <code>consumers/dashboard_consumer.py</code> jusqu'au 17/12). Il lit le topic et affiche une ligne par événement : partition, offset, type.
+    Version terminal ; plus tard (A2) la même boucle passera dans un backend FastAPI qui poussera les événements au navigateur.</p>
+  <h4>La config, et pourquoi</h4>
+  <pre class="json language-python">consumer = Consumer({
+    "bootstrap.servers": "localhost:9092",
+    "group.id": "dashboard",
+    "auto.offset.reset": "earliest" if depuis_debut else "latest",
+    "enable.auto.commit": False,
+})</pre>
+  <table>
+    <tr><td><code>group.id</code></td><td>le nom du groupe. Kafka répartit les partitions entre les consumers qui portent ce nom, et garde <b>un offset par groupe</b>. Un autre groupe (<code>g_stockage</code> en M2) reçoit <b>tout</b>, indépendamment.</td></tr>
+    <tr><td><b>committed offset</b></td><td>le « prochain offset à lire » qu'un groupe fait enregistrer par Kafka (topic interne <code>__consumer_offsets</code>) pour chaque partition. Au redémarrage, le consumer reprend là.</td></tr>
+    <tr><td><code>enable.auto.commit: False</code></td><td>le dashboard ne commit <b>jamais</b> : un affichage en direct n'a pas à rattraper ce qu'il a manqué. Perdre de l'affichage ne coûte rien. (En M2, ce sera l'inverse : commit <b>après</b> l'écriture en base.)</td></tr>
+    <tr><td><code>auto.offset.reset</code></td><td>la règle de secours quand le groupe n'a <b>aucun</b> offset enregistré — donc à chaque démarrage ici :<br>
+      <code>latest</code> → à la fin (high watermark) : seulement les nouveaux messages<br>
+      <code>earliest</code> → au plus vieux message encore présent (low watermark) : option <code>--depuis-debut</code></td></tr>
+    <tr><td><code>close()</code></td><td>quitte le groupe tout de suite (sinon le broker attend <code>session.timeout.ms</code>, 45 s)</td></tr>
+  </table>
+
+  <h4>Lancer</h4>
+  <pre class="json language-bash"># depuis ~/data-ingestion-lab, .venv activé
+python bluesky_project/consumers/dashboard/test-terminal.py --depuis-debut   # relit tout le topic
+
+# le direct : terminal 1 D'ABORD, puis terminal 2
+python bluesky_project/consumers/dashboard/test-terminal.py
+python bluesky_project/producer/producer.py --duree 20</pre>
+  <p>En mode direct, le consumer se place en fin de partition : le premier offset affiché pour une partition = son ancien high watermark (P3 → <b>2158</b>).
+    Si le producer démarre avant, les messages écrits pendant que le consumer s'installe lui échappent.</p>
+
+  <h4>Sortie réelle (06/12, <code>--depuis-debut</code>)</h4>
+  <pre class="json language-bash">…
+P3  offset   2152  app.bsky.feed.like.create
+P3  offset   2153  identity
+P3  offset   2154  identity
+P3  offset   2155  app.bsky.feed.like.create
+P3  offset   2156  app.bsky.feed.like.create
+P3  offset   2157  app.bsky.feed.like.create
+^C
+Ctrl+C reçu
+Arrêt. 12270 événements lus.</pre>
+  <div class="alerte" style="--c:var(--green)"><b>✔ 12 270 lus</b> = les 12 270 du topic. Dernier offset de P3 : 2157, juste sous son high watermark 2158.
+    Les lignes arrivent <b>par paquets de partition</b> (P2, P2, P2… puis P5…) : <code>poll</code> récupère des lots par partition, il n'y a pas d'ordre <b>entre</b> partitions.</div>
+
+  <h4>🧪 Labo : 6 consumers dans le même groupe (07/12)</h4>
+  <p>Le même script lancé dans 6 terminaux → 6 consumers du groupe <code>dashboard</code>. Le groupe ne <b>crée</b> pas de consumers : un consumer = un processus lancé.</p>
+  <table>
+    <tr><th>Consumers du groupe</th><th>Répartition des 6 partitions</th></tr>
+    <tr><td>1</td><td>il lit les 6</td></tr>
+    <tr><td>2</td><td>3 + 3</td></tr>
+    <tr><td>6</td><td>1 chacun → chaque terminal n'affiche qu'une partition (<b>observé</b>)</td></tr>
+    <tr><td>7</td><td>1 chacun + <b>un consumer inactif</b> (pas de partition libre)</td></tr>
+  </table>
+  <p>À chaque arrivée ou départ (Ctrl+C → <code>close()</code>), Kafka refait la répartition : c'est un <b>rebalance</b>. La lecture du groupe est brièvement en pause.</p>
+  <div class="alerte" style="--c:var(--orange)"><b>Nombre de partitions = maximum de consumers utiles dans un groupe.</b>
+    Une partition n'est lue que par un seul consumer du groupe : c'est ce qui garde l'ordre (par compte, grâce à la clé <code>did</code>).
+    Pour le dashboard, un seul consumer suffit : ~400 évts/s et un simple <code>print</code>. Plusieurs consumers servent quand le traitement est lent (base, API).</div>
+</template>
+
+<!-- ===== Détail étape 11 ===== -->
+<template id="d11">
+  <h3>11. Le consumer de stockage (M2)</h3>
+  <p>Fichier : <code>bluesky_project/consumers/stockage/consumer.py</code> → base <code>bluesky_project/data/bluesky.db</code> (ignorée par Git), table <code>evenements</code>.</p>
+  <h4>La config, et pourquoi</h4>
+  <table>
+    <tr><th>Réglage</th><th>Pourquoi</th></tr>
+    <tr><td><code>group.id: g_stockage</code></td><td>un groupe à lui : il reçoit <b>tout</b> le topic, indépendamment du groupe <code>dashboard</code>. Le groupe n'est déclaré nulle part : il naît quand le consumer se connecte.</td></tr>
+    <tr><td><code>auto.offset.reset: earliest</code></td><td>ne sert <b>que</b> si le groupe n'a aucun commit : on part du plus ancien message encore gardé (low watermark, pas forcément 0).</td></tr>
+    <tr><td><code>enable.auto.commit: False</code></td><td>sinon un minuteur commite toutes les 5 s, sans savoir si l'écriture est faite → pertes <b>et</b> doublons possibles. Ici c'est nous qui commitons, au bon moment.</td></tr>
+    <tr><td><code>event_id TEXT PRIMARY KEY</code> + <code>INSERT OR IGNORE</code></td><td>un message relu a le même <code>event_id</code> → la 2ᵉ écriture est ignorée. Un id AUTOINCREMENT ne dédoublonnerait rien (il change à chaque insert).</td></tr>
+  </table>
+  <h4>Le cœur : l'ordre des deux actions</h4>
+  <pre class="json language-python">nouveau = ecrire(msg, enveloppe)                  # 1. INSERT OR IGNORE + commit SQLite
+consumer.commit(message=msg, asynchronous=False)  # 2. PUIS « prochain offset = msg.offset()+1 » chez le broker</pre>
+  <p><code>asynchronous=False</code> : on attend la réponse du broker avant le message suivant → sûr mais lent (~110 msg/s). Le commit est rangé par le broker dans le topic interne <code>__consumer_offsets</code>.</p>
+
+  <h4>🧪 Labo 1 : la reprise (17-18/12)</h4>
+  <table>
+    <tr><th>Passage</th><th>Commits du groupe au démarrage</th><th>Départ</th><th>Lus</th></tr>
+    <tr><td>1ᵉʳ</td><td>aucun</td><td><code>earliest</code> (P0 commençait vers 9 880)</td><td><b>34 433</b>, insérés 34 433</td></tr>
+    <tr><td>2ᵉ</td><td>P0 = 16 173 … (lag 0 partout)</td><td>dernier commit</td><td><b>0</b></td></tr>
+  </table>
+  <pre class="json language-bash">$ docker exec bluesky-kafka kafka-consumer-groups --bootstrap-server localhost:9092 --describe --group g_stockage
+Consumer group 'g_stockage' has no active members.
+PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG
+0          16173           16173           0
+3          14998           14998           0
+…          (6 partitions à LAG 0)</pre>
+  <div class="alerte" style="--c:var(--green)"><b>CURRENT-OFFSET</b> = dernier commit du groupe · <b>LOG-END-OFFSET</b> = fin de la partition (= high watermark avec 1 broker) · <b>LAG</b> = la différence = ce qui reste à lire.
+    <code>g_stockage</code> reste dans le <code>--list</code> même arrêté (il a des commits) ; <code>dashboard</code> n'y est pas (il ne commite jamais).</div>
+
+  <h4>🧪 Labo 2 : crash entre écriture et commit → doublon</h4>
+  <pre class="json language-bash">$ python bluesky_project/consumers/stockage/consumer.py --crash-apres 100
+💥 CRASH après l'écriture, AVANT le commit → ce message sera relu au redémarrage — P0 offset 16273 event_id 10b361520e932bb6…
+$ python bluesky_project/consumers/stockage/consumer.py
+lus 442 | insérés 441 | ignorés (doublons) 1 | derniers offsets P0:16714
+…
+lus 13148 | insérés 13147 | ignorés (doublons) 1 | …</pre>
+  <p>Après le crash : la ligne P0/16273 est <b>en base</b>, mais le commit de P0 vaut <b>16 273</b> (= « à lire »). Au redémarrage il est relu → <code>ignorés 1</code>, une seule fois du début à la fin.
+    Base : 1 seule ligne pour cet event_id, total <b>48 045</b> = 34 433 + 13 612 produits.</p>
+
+  <h4>🧪 Labo 3 : commit AVANT l'écriture → perte</h4>
+  <pre class="json language-bash">$ python bluesky_project/consumers/stockage/consumer.py --commit-avant --crash-apres 100
+💥 CRASH après le commit, AVANT l'écriture → ce message ne sera jamais en base — P0 offset 18565 event_id f56a94f088da36f2…
+$ python bluesky_project/consumers/stockage/consumer.py
+lus 453 | insérés 453 | ignorés (doublons) 0 | derniers offsets P0:19018
+…                                  (ignorés 0 jusqu'au bout)
+$ python -c "…WHERE event_id LIKE 'f56a94f088da36f2%'…"
+(0,)</pre>
+  <p>Le commit de P0 valait <b>18 566</b> (= « 18 565 est fait ») → jamais relu. Offsets P0 en base : 18563, 18564, <b>—</b>, 18566, 18567. Total <b>62 003</b> = 48 045 + 13 959 − 1.</p>
+
+  <table>
+    <tr><th>Labo</th><th>Ordre</th><th>Crash entre les deux</th><th>Au redémarrage</th><th>En base</th></tr>
+    <tr><td>1</td><td>écriture → commit</td><td>pas de crash</td><td>2ᵉ passage : 0 lu</td><td>tout</td></tr>
+    <tr><td>2</td><td>écriture → commit</td><td>écrit, pas commité</td><td>relu, <code>ignorés 1</code></td><td>une fois ✅</td></tr>
+    <tr><td>3</td><td>commit → écriture</td><td>commité, pas écrit</td><td><b>jamais relu</b>, <code>ignorés 0</code></td><td><b>absent</b> ❌</td></tr>
+  </table>
+  <div class="alerte" style="--c:var(--orange)"><b>Un doublon se voit et se corrige</b> (<code>INSERT OR IGNORE</code>). <b>Une perte ne fait aucun bruit</b> : aucune erreur, aucun compteur. On ne l'a vue que grâce à l'<code>event_id</code> et aux offsets stockés en base. D'où : écriture <b>puis</b> commit.</div>
+</template>
+
+<script>
+  document.addEventListener("click", e => {
+    const dd = document.getElementById("dd");
+    if (!dd.contains(e.target)) dd.classList.remove("open");
+  });
+  document.querySelectorAll('pre[class*="language-"]').forEach(el => hljs.highlightElement(el));
+
+  function ouvrirEtape(id) {
+    const corps = document.getElementById("m-corps");
+    corps.innerHTML = document.getElementById(id).innerHTML;
+    corps.querySelectorAll('pre[class*="language-"]').forEach(el => hljs.highlightElement(el));
+    document.getElementById("modale").classList.add("ouverte");
+  }
+  document.addEventListener("keydown", e => { if (e.key === "Escape") document.getElementById("modale").classList.remove("ouverte"); });
+</script>
+</body>
+</html>

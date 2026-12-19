@@ -1,0 +1,40 @@
+# Kafka du TP : un seul nœud, broker + controller (mode KRaft, sans ZooKeeper).
+# Lancer depuis ce dossier : docker compose up -d
+
+services:
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0      # même image que le cours
+    container_name: lab-kafka
+    mem_limit: 1g                           # le conteneur ne peut pas dépasser 1 Go de RAM
+
+    environment:
+      # --- Identité du nœud
+      KAFKA_NODE_ID: 1                      # numéro de ce nœud dans le cluster
+      KAFKA_PROCESS_ROLES: broker,controller  # stocke les messages ET tient les métadonnées
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"  # vérifié contre le volume à chaque démarrage : ne pas changer
+
+      # --- Le controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093  # les controllers : le nœud 1, à kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER   # le port étiqueté CONTROLLER sert au rôle controller
+
+      # --- Les ports
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093  # 9092 pour les clients, 9093 pour le controller
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092  # l'adresse donnée aux clients dans la réponse du bootstrap
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT  # sans chiffrement ni mot de passe
+
+      # --- Un seul nœud : une seule copie possible pour les topics internes
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+      # --- Mémoire Java sous le mem_limit (par défaut 1 Go : le conteneur serait tué)
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+
+    ports:
+      - "127.0.0.1:9092:9092"               # joignable seulement depuis cette machine
+
+    volumes:
+      - kafka-data:/var/lib/kafka/data      # meta.properties, métadonnées et messages
+
+volumes:
+  kafka-data:

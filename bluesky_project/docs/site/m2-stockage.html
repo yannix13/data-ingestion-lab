@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M2 — Stocker sans perte ni doublon · Bluesky × Kafka</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="vendor/atom-one-dark.min.css">
+<script src="vendor/highlight.min.js"></script>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+
+<!-- ===================== NAVBAR ===================== -->
+<nav class="nav">
+  <a class="brand" href="api-exploration.html"><span>Bluesky × Kafka</span></a>
+  <div class="dropdown" id="dd">
+    <button class="dd-btn" onclick="document.getElementById('dd').classList.toggle('open')">Pages ▾</button>
+    <div class="dd-menu">
+      <a href="architecture.html" style="--c:var(--green)"><i></i>Architecture animée</a>
+      <a href="cheminement.html" style="--c:var(--teal)"><i></i>Cheminement</a>
+      <a href="api-exploration.html" style="--c:var(--sky)"><i></i>M0 — API exploration</a>
+      <a href="m1-producer.html" style="--c:var(--violet)"><i></i>M1 — Faire entrer Bluesky dans Kafka</a>
+      <a href="dashboard-api.html" style="--c:var(--pink)"><i></i>A2 — Backend du dashboard (api.py)</a>
+      <a href="m2-stockage.html" class="actif" style="--c:#6366f1"><i></i>M2 — Stocker sans perte ni doublon</a>
+      <a href="m3-lag.html" style="--c:var(--red)"><i></i>M3 — Le lag et plusieurs consumers</a>
+      <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
+      <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+    </div>
+  </div>
+</nav>
+
+<main class="page">
+
+  <!-- ===================== EN-TÊTE ===================== -->
+  <div class="hero">
+    <span class="surtitre" style="--c:var(--p-violet)">📥 M2 · 17 → 18/12</span>
+    <h1>Stocker chaque événement, une fois et une seule</h1>
+    <p>Le consumer de stockage lit le topic et écrit chaque événement dans SQLite.
+      Le programme peut planter n'importe quand : comment ne rien <b>perdre</b>, et ne rien avoir en <b>double</b> ?</p>
+  </div>
+
+  <div class="trajet" style="margin:22px 0 10px">
+    <div class="boite" style="--fond:var(--p-vert)"><small>le topic</small><b>bluesky.jetstream.v1</b><small>6 partitions · 24 h</small></div>
+    <div class="vers">poll()</div>
+    <div class="boite" style="--fond:var(--p-violet)"><small>le consumer</small><b>consumer.py</b><small>groupe g_stockage</small></div>
+    <div class="vers">INSERT</div>
+    <div class="boite" style="--fond:var(--p-bleu)"><small>la base</small><b>bluesky.db</b><small>table evenements</small></div>
+    <div class="vers">commit</div>
+    <div class="boite" style="--fond:var(--p-jaune)"><small>le broker note</small><b>« j'en suis là »</b><small>__consumer_offsets</small></div>
+  </div>
+
+  <!-- ===================== 1. LES MOTS ===================== -->
+  <section class="section jaune">
+    <h2>Les 3 mots à connaître</h2>
+    <div class="grille g3">
+      <div class="clay">
+        <span class="etiquette-clay">Offset</span>
+        <h3>Le numéro d'un message</h3>
+        <p>Dans chaque partition, les messages sont numérotés 0, 1, 2… « P3 offset 14 997 » désigne <b>un</b> message précis.</p>
+        <div class="cases" style="margin-top:10px">
+          <div class="case">14995</div><div class="case">14996</div><div class="case">14997</div>
+        </div>
+      </div>
+      <div class="clay">
+        <span class="etiquette-clay">Commit</span>
+        <h3>« J'en suis là »</h3>
+        <p>Kafka ne supprime pas un message lu. Le consumer doit <b>dire lui-même</b> au broker où il en est :
+          « g_stockage, P3, <b>prochain</b> = 14 998 ». C'est toujours l'offset traité <b>+ 1</b>.</p>
+      </div>
+      <div class="clay">
+        <span class="etiquette-clay">event_id</span>
+        <h3>L'identité d'un événement</h3>
+        <p>Mis par le producer dans l'enveloppe, toujours le même pour le même événement.
+          C'est la <b>clé primaire</b> de la table : une 2ᵉ écriture du même événement est refusée.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 2. LE PROBLÈME ===================== -->
+  <h2>Le problème : deux actions, et un crash peut tomber entre les deux</h2>
+  <p>Pour chaque message, le consumer fait <b>écrire en base</b> et <b>commiter</b>. L'ordre décide de ce qu'on perd quand il meurt au milieu.</p>
+
+  <div class="grille g2" style="margin-top:18px">
+    <div class="clay rose">
+      <span class="etiquette-clay">commit → écriture</span>
+      <h3><span class="croix">✗</span> At-most-once : au plus une fois</h3>
+      <div class="frise" style="margin:10px 0">
+        <div class="pas"><span class="n">1</span><b>commit</b>« prochain = 101 »</div><div class="fl">→</div>
+        <div class="pas" style="--fond:var(--corail);color:#fff"><span class="n" style="color:#fff">💥</span><b>crash</b>pas écrit</div>
+      </div>
+      <p>Kafka croit que c'est fait. Au redémarrage il reprend à 101 : le message 100 est <b>sauté pour toujours</b>.</p>
+      <div class="nuance"><b>Le pire :</b> aucun bruit. Ni erreur, ni compteur. On ne sait pas qu'il manque.</div>
+    </div>
+    <div class="clay vert">
+      <span class="etiquette-clay">écriture → commit</span>
+      <h3><span class="coche">✓</span> At-least-once : au moins une fois</h3>
+      <div class="frise" style="margin:10px 0">
+        <div class="pas"><span class="n">1</span><b>écriture</b>en base ✔</div><div class="fl">→</div>
+        <div class="pas" style="--fond:var(--corail);color:#fff"><span class="n" style="color:#fff">💥</span><b>crash</b>pas commité</div>
+      </div>
+      <p>Kafka a encore « prochain = 100 ». Au redémarrage le message 100 est <b>relu et réécrit</b> : un doublon.</p>
+      <div class="nuance"><b>Le remède :</b> <code>INSERT OR IGNORE</code> voit l'<code>event_id</code> déjà présent et ignore la ligne.</div>
+    </div>
+  </div>
+
+  <div class="alerte" style="--c:var(--orange);margin-top:22px"><b>Perdre est pire que doublonner.</b> Un doublon se voit et se corrige ; une perte est invisible.
+    Notre choix : <b>écriture puis commit</b> (at-least-once) <b>+</b> dédoublonnage par <code>event_id</code> = chaque événement <b>exactement une fois</b> en base.</div>
+
+  <!-- ===================== 3. LE CODE ===================== -->
+  <section class="section bleue">
+    <h2>Le code : 4 réglages et un ordre</h2>
+    <div class="grille g2">
+      <div>
+        <pre class="json language-python" data-hl="3,4,6">consumer = Consumer({
+    "bootstrap.servers": "localhost:9092",
+    "group.id": "g_stockage",
+    "auto.offset.reset": "earliest",
+    # sans commit enregistré : partir du plus ancien message gardé
+    "enable.auto.commit": False,
+})</pre>
+        <pre class="json language-python" data-hl="1,3">nouveau = ecrire(msg, enveloppe)    # INSERT OR IGNORE + commit SQLite
+...
+consumer.commit(message=msg, asynchronous=False)   # PUIS Kafka</pre>
+      </div>
+      <div class="grille" style="gap:12px">
+        <div class="clay"><b>group.id</b> — un groupe à lui : il reçoit <b>tout</b> le topic, indépendamment du dashboard. Déclaré nulle part : il naît à la 1ʳᵉ connexion.</div>
+        <div class="clay"><b>earliest</b> — ne sert <b>que</b> si le groupe n'a aucun commit. Plus ancien message <b>encore présent</b> = low watermark, pas forcément 0.</div>
+        <div class="clay"><b>enable.auto.commit: False</b> — sinon un minuteur commite toutes les 5 s sans savoir si l'écriture est faite → pertes <b>et</b> doublons.</div>
+        <div class="clay"><b>asynchronous=False</b> — on attend la réponse du broker avant le message suivant. Sûr, mais lent : <b>~110 msg/s</b>.</div>
+      </div>
+    </div>
+    <h3 style="margin-top:26px;font-family:var(--titre)">Les trois façons de commiter</h3>
+    <div class="compare" style="margin-top:12px">
+      <div></div><div class="lbl">Risque de perte</div><div class="lbl">Risque de doublon</div>
+      <div class="lbl">Commit → écriture</div>
+      <div class="cell rose">oui, silencieuse<div class="jauge" style="--c:var(--corail)"><i style="width:90%"></i></div></div>
+      <div class="cell">non<div class="jauge"><i style="width:0"></i></div></div>
+      <div class="lbl">Auto-commit (minuteur 5 s)</div>
+      <div class="cell rose">oui<div class="jauge" style="--c:var(--corail)"><i style="width:60%"></i></div></div>
+      <div class="cell rose">oui, jusqu'à 5 s de messages<div class="jauge" style="--c:#ffb703"><i style="width:70%"></i></div></div>
+      <div class="lbl">Écriture → commit <span class="etiquette-clay" style="font-size:.75rem">notre choix</span></div>
+      <div class="cell vert">non<div class="jauge"><i style="width:0"></i></div></div>
+      <div class="cell vert">1 message par crash, absorbé par event_id<div class="jauge" style="--c:#2fbf71"><i style="width:12%"></i></div></div>
+    </div>
+  </section>
+
+  <!-- ===================== 4. LABO 1 ===================== -->
+  <h2>🧪 Labo 1 — la reprise</h2>
+  <p>Le même script lancé deux fois, sans rien changer. Ce qui diffère, c'est <b>l'état chez le broker</b> au démarrage.</p>
+  <div class="grille g2" style="margin-top:16px">
+    <div class="clay jaune">
+      <span class="etiquette-clay">1ᵉʳ passage · 17/12</span>
+      <h3>Aucun commit → earliest</h3>
+      <div class="gros-chiffre">34 433</div><p>lus, 34 433 insérés, 0 doublon.</p>
+      <p>P0 commençait vers <b>9 880</b>, pas à 0 : la rétention 24 h avait déjà supprimé les plus vieux.</p>
+    </div>
+    <div class="clay vert">
+      <span class="etiquette-clay">2ᵉ passage · 18/12</span>
+      <h3>Commits présents → reprise</h3>
+      <div class="gros-chiffre">0</div><p>lu. Il demande au broker « où en est g_stockage ? » → la fin de chaque partition.</p>
+      <p>Il n'affiche même pas de compteur : <code>poll()</code> renvoie <code>None</code> et la boucle repart.</p>
+    </div>
+  </div>
+  <span class="terminal-titre">ce que le broker garde (consumer arrêté)</span>
+  <div class="terminal">$ docker exec bluesky-kafka kafka-consumer-groups --bootstrap-server localhost:9092 --describe --group g_stockage
+<span class="c">Consumer group 'g_stockage' has no active members.</span>
+PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG
+0          16173           16173           <span class="v">0</span>
+3          14998           14998           <span class="v">0</span>
+<span class="c">…          (6 partitions à LAG 0)</span></div>
+  <p class="note">Le groupe <code>dashboard</code> n'apparaît pas dans <code>--list</code> : il ne commite jamais, le broker n'a rien sur lui. <code>g_stockage</code>, lui, existe même arrêté.</p>
+
+  <!-- ===================== 5. LABO 2 ===================== -->
+  <section class="section jaune">
+    <h2>🧪 Labo 2 — crash entre écriture et commit → doublon</h2>
+    <p><code>--crash-apres 100</code> : au 101ᵉ message, le script écrit, puis se tue (<code>os._exit(1)</code>, comme un <code>kill -9</code>) avant le commit.</p>
+    <div class="clay" style="margin-top:14px">
+      <h3>Partition 0, vue offset par offset</h3>
+      <div class="cases">
+        <div class="case lu">16 271</div><div class="case lu">16 272</div>
+        <div class="case crash">16 273 💥</div>
+        <span class="marqueur commit">commit P0 = 16 273</span>
+        <div class="case pale">16 274</div><div class="case pale">16 275</div>
+      </div>
+      <p style="margin-top:12px">Au redémarrage :</p>
+      <div class="cases">
+        <div class="case doublon">16 273 relu</div><div class="case ecrit">16 274</div><div class="case ecrit">16 275</div><div class="case ecrit">…</div>
+      </div>
+      <div class="legende-cases">
+        <span><i style="background:#c8f0d8"></i>lu, écrit, commité</span>
+        <span><i style="background:var(--corail)"></i>écrit, puis crash avant le commit</span>
+        <span><i style="background:#ffe08a"></i>relu → INSERT OR IGNORE l'ignore</span>
+        <span><i style="background:#cfe6ff"></i>nouveaux messages</span>
+      </div>
+    </div>
+    <span class="terminal-titre">le redémarrage</span>
+    <div class="terminal">$ python bluesky_project/consumers/stockage/consumer.py
+lus 442 | insérés 441 | <span class="j">ignorés (doublons) 1</span> | derniers offsets P0:16714
+lus 1645 | insérés 1644 | <span class="j">ignorés (doublons) 1</span> | …
+lus 13148 | insérés 13147 | <span class="j">ignorés (doublons) 1</span> | …</div>
+    <div class="grille g3">
+      <div class="clay vert"><span class="coche">✓</span> <b>1 seul doublon</b>, du début à la fin : les 100 d'avant étaient commités.</div>
+      <div class="clay vert"><span class="coche">✓</span> <b>1 seule ligne</b> en base pour l'event_id <code>10b361520e932bb6…</code></div>
+      <div class="clay vert"><span class="coche">✓</span> Total <b>48 045</b> = 34 433 + 13 612 produits.</div>
+    </div>
+  </section>
+
+  <!-- ===================== 6. LABO 3 ===================== -->
+  <h2>🧪 Labo 3 — commit avant l'écriture → perte</h2>
+  <p><code>--commit-avant --crash-apres 100</code> : le mauvais ordre, exprès.</p>
+  <div class="clay rose" style="margin-top:14px">
+    <h3>Partition 0, vue offset par offset</h3>
+    <div class="cases">
+      <div class="case lu">18 563</div><div class="case lu">18 564</div>
+      <div class="case crash">18 565 💥</div>
+      <span class="marqueur commit">commit P0 = 18 566</span>
+    </div>
+    <p style="margin-top:12px">Ce qu'il y a en base après le redémarrage :</p>
+    <div class="cases">
+      <div class="case lu">18 563</div><div class="case lu">18 564</div><div class="case perdu">18 565 ?</div><div class="case ecrit">18 566</div><div class="case ecrit">18 567</div>
+    </div>
+    <div class="nuance"><b>Comparé au labo 2 :</b> le commit vaut <b>18 566</b>, l'offset <b>après</b> le crash. Pour Kafka, 18 565 est « fait » : il ne sera jamais relu.
+      <code>INSERT OR IGNORE</code> ne peut rien : il n'agit que si un message arrive <b>deux</b> fois, et celui-là n'arrive plus.</div>
+  </div>
+  <span class="terminal-titre">la preuve</span>
+  <div class="terminal">$ python bluesky_project/consumers/stockage/consumer.py
+lus 453 | insérés 453 | <span class="v">ignorés (doublons) 0</span> | derniers offsets P0:19018
+<span class="c">…                                  (ignorés 0 jusqu'au bout : rien ne signale la perte)</span>
+$ python -c "…WHERE event_id LIKE 'f56a94f088da36f2%'…"
+<span class="r">(0,)</span></div>
+  <p>Total en base : <b>62 003</b> = 48 045 + 13 959 − <b>1</b>.</p>
+
+  <!-- ===================== 7. BILAN ===================== -->
+  <section class="section jaune">
+    <h2>Le bilan</h2>
+    <table>
+      <tr><th>Labo</th><th>Ordre</th><th>Crash entre les deux</th><th>Commit P0 après le crash</th><th>Au redémarrage</th><th>En base</th></tr>
+      <tr><td>1</td><td>écriture → commit</td><td>pas de crash</td><td>fin de partition</td><td>2ᵉ passage : 0 lu</td><td>tout</td></tr>
+      <tr><td>2</td><td>écriture → commit</td><td>écrit, pas commité</td><td><b>16 273</b> = à lire</td><td>relu, <code>ignorés 1</code></td><td>une fois ✅</td></tr>
+      <tr><td>3</td><td>commit → écriture</td><td>commité, pas écrit</td><td><b>18 566</b> = fait</td><td>jamais relu, <code>ignorés 0</code></td><td><b>absent</b> ❌</td></tr>
+    </table>
+    <div class="grille g2" style="margin-top:22px">
+      <div class="clay"><h3>❓ Et <code>asynchronous=True</code> ?</h3>Plus rapide : on n'attend pas le broker. Un crash peut perdre les derniers commits encore en route → <b>plus de doublons</b>, jamais de perte (l'écriture est déjà faite).</div>
+      <div class="clay"><h3>❓ Que sait le broker des consumers ?</h3>Seulement ce qu'on lui <b>commite</b>. Il le range dans le topic caché <code>__consumer_offsets</code>. Il ne voit pas ce que le consumer lit.</div>
+    </div>
+  </section>
+
+  <p class="note">Suite : <a class="lien-btn" style="--c:var(--red)" href="m3-lag.html">M3 — le lag et plusieurs consumers →</a></p>
+</main>
+
+<script>
+  document.addEventListener("click", e => {
+    const dd = document.getElementById("dd");
+    if (!dd.contains(e.target)) dd.classList.remove("open");
+  });
+  // coloration + lignes surlignées (data-hl="3,4")
+  document.querySelectorAll('pre[class*="language-"]').forEach(el => {
+    hljs.highlightElement(el);
+    const hl = (el.dataset.hl || "").split(",").map(Number).filter(Boolean);
+    if (!hl.length) return;
+    el.innerHTML = el.innerHTML.split("\n").map((l, i) => hl.includes(i + 1) ? `<span class="ligne-hl">${l}</span>` : l).join("\n");
+  });
+</script>
+</body>
+</html>

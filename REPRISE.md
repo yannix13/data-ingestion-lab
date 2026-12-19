@@ -1,5 +1,21 @@
 # Reprise — où on en est et marche à suivre
 
+> **01/12/2026 — Schéma Kafka interactif : `Cours/mini_gotham_kafka.html`.** Pipeline fictif d'événements mondiaux
+> (GDELT, ACLED, USGS, OpenSky, Bluesky → 3 brokers, 7 topics → 6 consumer groups), vues logique / physique,
+> labos de panne (brokers, consumer, lag), fiches cliquables. Batch vs streaming retravaillé : le batch se définit
+> par l'unité de travail (un lot fini), l'accumulation peut se faire chez la source (GDELT) ou chez soi (archivage).
+> Questions ouvertes pour Yannis : RF 3 + min.insync 2 (combien de brokers avant refus d'écriture / de lecture ?),
+> et OpenSky : lot ou événement ?
+
+> **29/11/2026 — Révisions Kafka : `kafka_jeux/` créé.** Ouvrir `kafka_jeux/index.html` : 14 QCM (globaux, ciblés, labos, bonus), 147 questions,
+> modes entraînement / examen, « Mes erreurs ». **+ 5 mini-jeux** (crash du consumer, acks, consumer group, partitionneur, listeners), fond blanc.
+> Prochaine action : Yannis joue et relit (questions ou simulations fausses → les signaler), puis reprise du cours (étape 3 : connecteurs).
+
+> **26/11/2026 — Projet de groupe Vélib', étape 3 (Kafka) faite** dans `~/paris-velib-pipeline` (clone du dépôt de SalmaTal), **poussée sur `main` le 26/11 (commit `dae4820`)**.
+> Ajouté : `docker-compose.yml` (Kafka + création du topic + Kafka UI, ports réglables par `KAFKA_PORT` / `KAFKA_UI_PORT`),
+> `kafka/producer.py`, `kafka/consumer.py`, `docs/03-kafka.md`, README à jour (collecte : 10 min).
+> Testé sur 19092/18081 car `lab-kafka` (9092) et le `kafka-ui` du TP (8081) tournent. Prochaine action : prévenir le groupe, puis étape 4 (Airflow).
+
 *Mis à jour le 16/11/2026. On quitte le VPS pour continuer dans **WSL sur le PC portable** ; le dépôt passe par GitHub.*
 
 ## 1. Le contexte en 30 secondes
@@ -86,26 +102,64 @@ volumes:
 **Question de vérification laissée en suspens :** avec `KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092`, un script Python lancé
 **hors Docker** avec `bootstrap.servers=localhost:9092` arriverait-il à publier ? Que se passerait-il exactement ?
 
-## 5. Marche à suivre sur le PC portable, dans l'ordre
+## 4 bis. Parcours en baby steps (20/11) — avant de reprendre la question ci-dessus
 
-1. **Cloner le dépôt dans WSL**, dans le système de fichiers Linux (`~/data-ingestion-lab`), pas sous `/mnt/c/…`.
-   Ouvrir le dossier dans VS Code (extension WSL) et lancer Claude Code. Lui dire : *« Lis REPRISE.md et CLAUDE.md, on reprend. »*
-2. **Vérifier l'environnement :** `docker version`, `docker compose version` (v2+), `free -h` (≥ 4 Go libres), port 9092 libre.
-   Noter s'il s'agit de Docker Desktop (intégration WSL) ou de Docker Engine installé dans la distribution.
-   Dans WSL, la commande sera sans doute `docker compose` (celle du cours), pas `docker-compose` comme sur le VPS.
-3. **Répondre à la question de vérification** (section 4), relire le compose, puis donner le feu vert pour écrire `kafka/docker-compose.yml`.
-4. **Lancer et vérifier :** `docker compose up -d`, `docker compose ps`, `docker logs lab-kafka`, puis créer un topic,
-   publier un message et le relire en ligne de commande. Faire `down` puis `up` et vérifier que le message est toujours là.
-5. **Notion de cours suivante : partitions et clés** (exemple Vélib' `station_id`, puis labo hot partition avec TMDB).
-6. Ensuite, suivre `Infra_learning/infra_roadmap.md`, étape 2 (Kafka) : producer, consumer, commits, garanties, consumer groups, lag.
+Yannis n'avait pas les notions nécessaires à la question de la section 4. On les reprend une à une :
 
-## 6. En attente (Yannis)
+1. ✅ Client (producer / consumer = le programme qui se connecte au broker, comme `psycopg2` pour Postgres)
+2. ✅ Partition (dossiers `topic-N/`, offsets propres à chaque partition, message = (partition, offset))
+3. ✅ Cluster, réplique, leader/follower (le leader = rôle d'une réplique, une par partition ; `kafka-topics --describe`)
+   + vus en chemin : nœud et `NODE_ID`, controller (rôle, mode combiné / séparé), `CLUSTER_ID` et `meta.properties`,
+     métadonnées (`__cluster_metadata`, écrites par Kafka dans le volume), compose vs volume, un processus = plusieurs ports,
+     un nœud = un conteneur = un volume, compose lu ligne par ligne (sauf les 3 lignes de réplication à 1, à détailler)
+4. ✅ **Bootstrap** (vu en vrai dans les logs : `Connection to node -1` = l'adresse de bootstrap)
+5. ✅ Adresse annoncée (`ADVERTISED_LISTENERS`) : vue en vrai au labo 7b
+6. ✅ Où tourne le client (WSL ou conteneur, nom `kafka` connu seulement du réseau Docker) : vu avec la question de départ ;
+   solution à deux listeners (interne Docker / externe WSL) annoncée, à mettre en place quand Airflow parlera à Kafka
+7. ✅ Question de la section 4 : répondue juste (voir 22/11 ci-dessous)
 
-- Fiche de cadrage (livrable S1) : proposer Vélib' × météo au groupe.
-- Dans `movie-pipeline` (VPS) : `docs/HISTORIQUE.md` a une modification non commitée (entrées du 15 et 16/11 sur ces docs).
+**21/11 — passage à la pratique (Yannis saturé de théorie) :** `kafka/docker-compose.yml` écrit et lancé ;
+volume inspecté (`meta.properties`, `__cluster_metadata-0`) ; topic `commandes` à 3 partitions créé ;
+6 messages sans clé → **tous dans la partition 1** (sticky partitioner, ~16 Ko par partition) ;
+`down`/`up` : les 6 messages sont toujours là. Contenu d'un dossier de partition lu fichier par fichier
+(`.log`, `.index`, `.timeindex`, `.snapshot`, `leader-epoch-checkpoint`, `partition.metadata`), `kafka-dump-log`
+(paquet de 6 messages, 163 octets = 61 d'en-tête + 6 × 17), segments (nom = premier offset, rétention par fichier entier).
+**22/11 — labo 7 fait :** 7a `--replication-factor 2` → `InvalidReplicationFactorException … only 1 broker(s) are registered`,
+topic non créé ; `__consumer_offsets` (50 partitions, RF 1) découvert dans `--list`. 7b `ADVERTISED_LISTENERS=b9:9092` →
+`Error connecting to node b9:9092 (id: 1)` + `UnknownHostException` en boucle (bootstrap OK, étape 4 KO) ; compose remis à
+`localhost:9092`, A–F intacts, G jamais écrit. Question de la section 4 : **répondue juste** (bootstrap OK, casse quand le client reçoit `kafka:9092`).
+Précision donnée : `kafka-topics.sh` (cours, distribution Apache) = `kafka-topics` (image Confluent).
+**22/11 — partitions & clés faits :** topic `velib` (clé `station_id` → ordre par station, murmur2 recalculé en Python = partitions observées), topic `velib-commune` (clé commune → 0 / 300 / 1100 : hot partition).
+**22/11 — producer Python commencé :** `.venv` + `confluent-kafka` 2.16.2 ; `kafka/producer.py` (3 relevés, clé `station_id`, callback, options `--sans-flush` / `--crash`). Piège découvert : librdkafka hache en **CRC32** par défaut, Java en **murmur2** → même clé, autre partition ; corrigé avec `partitioner: murmur2_random`. Sans `flush()` : messages arrivés par chance, aucune callback ; `--crash` : perdus. Topic `velib` recréé propre.
+**22/11 — `acks` vus en baby steps :** trajet ①→④, 0 / 1 / all, retry automatique + idempotence, Isr (« à jour » = `replica.lag.time.max.ms` 30 s), `unclean.leader.election.enable` (dispo vs intégrité → lien CAP), `min.insync.replicas` (prod : 3 répliques + acks=all + min.insync=2). Pas de labo (1 seul broker : 1 et all équivalents) → labo multi-nœuds en bonus.
+**23/11 — enveloppe d'événement commencée :** enveloppe = convention (Kafka ne la lit pas), payload + métadonnées ; `event_id` sert à **reconnaître** les doublons (pas à les éviter) → UPSERT `ON CONFLICT (event_id)` côté consumer ; at-least-once + consumer idempotent = résultat exactly-once. UUID aléatoire ≠ déterministe : `sha256(source|station|last_reported)` recalculé depuis la source après un crash. Limite d'une API « photo » (relevé remplacé avant envoi = perdu). Rappel producer idempotent (`enable.idempotence`, désactivé par défaut dans confluent-kafka ; ne couvre pas un redémarrage).
+**23/11 — enveloppe terminée :** `event_time` (heure de la borne ≠ heure Kafka ≠ heure de traitement ; calculs par tranche sur `event_time`), `version` (écrite en dur par le producer, lue par le consumer ; ajout = compatible 1.0→1.1, renommer/supprimer = cassant 2.0 ; déployer le consumer d'abord), `event_type`, `source`. `producer.py` modifié (enveloppe + `enable.idempotence`). Labo : 2 exécutions → offsets 6–8 et 9–11 avec les **mêmes `event_id`** (Kafka ne vérifie rien ; idempotence producer inopérante entre deux exécutions). Offsets 0–5 : anciens messages sans enveloppe, toujours là. Astuce lecture : sortie du console-consumer passée dans un `python3 -c` qui indente le JSON.
+**23/11 — cours en direct :** nouvelle version du cours Gamma (lien `…d43ezij8ilqfuu7`) récupérée en texte brut dans `Cours/cours_collecte_ingestion_v2_2026-11-23.txt` (Playwright headless dans /tmp). Changements majeurs : séance 2 = 23/11, séances 5–6 = 18/12, séance 7 = 18/01 ; enveloppe déplacée en séance 3 avec `timestamp` + `schema_version` (plus d'`event_type`) ; Kafka+ZooKeeper+Airflow dans le TP S1 ; `linger.ms`/`batch.size` ajoutés.
+**23/11 — TP séance 1 lancé :** fiche « Déployer une ingestion de données » → `tp1/docker-compose.yml` (Kafka 7.7.1 + Kafka UI + Airflow 2.10.5 standalone), copie de la fiche + 2 écarts (ports sur `127.0.0.1`, `mem_limit` + heap Kafka). `lab-kafka` arrêté (port 9092 en conflit ; volume `kafka_kafka-data` conservé). Deux listeners vus : 29092 (`kafka:29092`, clients dans Docker) / 9092 (`localhost:9092`, clients dans WSL) ; changer le port publié impose de changer aussi l'adresse annoncée. Les 3 services sont lancés (RAM : Kafka 320 Mo, UI 270 Mo, Airflow 1,3 Go). Reste : étapes 5 à 8 de la fiche, à faire par Yannis.
+**23–24/11 — consumer en baby steps (théorie) :** `enable.idempotence` consolidé (protège contre la bibliothèque qui renvoie, pas contre la relance du script ; `producerId` + `sequence`) ; `confluent-kafka` = bibliothèque client (≠ `kafka-console-producer`, programme Java) ; `poll()` ; `group.id` ; `auto.offset.reset` (ne sert que sans position enregistrée) ; position en RAM vs commitée ; commit automatique (5 s, les deux risques) ; commit manuel : commit→traiter = at-most-once, traiter→commit = at-least-once, + UPSERT `event_id` = résultat exactly-once.
+**24/11 — consumer Python + labo crash faits :** `kafka/consumer.py` (groupe `stockage`, `enable.auto.commit=False`, traiter → commit, UPSERT SQLite `kafka/releves.db`, messages sans `version` ignorés, option `--crash-avant-commit N`). Labo : crash après traitement de l'offset 7 → relance reprend à 7 → `DOUBLON` ; offsets 9–11 (doublons producer) → `DOUBLON` ; base = **3 lignes** pour 6 messages enveloppés. Prédiction juste. Rappel : activer le `.venv` (`source .venv/bin/activate`) dans chaque nouveau terminal. Environnement : `lab-kafka` relancé, Kafka du TP (`kafka`) arrêté.
+**25/11 — consumer groups + lag :** labo `demo-groupes` lancé par l'agent (4 consumers `c1`–`c4`, groupe `demo`) : c4 à 0 partition ; 10 clés → 2/3/5 messages ; arrêt propre de c2 → rebalancing qui redistribue tout (c3 prend P1, c4 prend P2) ; nouveaux messages P1 lus par c3 sans relire l'ancien. Clé = choisie par message, regroupe ce qui doit rester ordonné ; sans clé variée, un seul consumer travaille. Lag = LOG-END-OFFSET − CURRENT-OFFSET (mesuré : `stockage` 0, `demo` 0). `*.db` ajouté au `.gitignore`.
+**26–27/11 — trous séances 1-2 bouchés (7/7) :** ① couplage point à point N×M (30) vs Kafka N+M (11) ; ② Kafka (transport, rejeu par offset) vs Airflow (orchestration, backfill) ; ③ `--reset-offsets` (groupe arrêté, dans la rétention, consumer idempotent) ; ④ `linger.ms` / `batch.size` (débit vs latence) ; ⑤ formats String / JSON / Avro + Schema Registry (service HTTP à part, cache, id dans le message) ; ⑥ batch vs streaming vs micro-batch (`poll` = 1 message, `consume(500)` = paquet ; `poll(1.0)` = attente max, pas une période ; long polling Fetch) ; push / pull / événementiel = **une étiquette par liaison**, batch / streaming = **une étiquette pour le traitement** ; événementiel = la donnée passe par un broker (producer push → broker ← consumer pull) ; source externe = pull/push avant Kafka, son application = `produce()` direct ; double écriture base + Kafka → **pattern outbox** (+ CDC/Debezium en séance 3) ; architectures hybrides, **Lambda** (2 codebases) vs **Kappa** (1 codebase + rejeu, rétention longue, tiered storage transparent) ; ⑦ clé nulle : cours = round-robin, réalité = **sticky partitioner** (vu le 21/11 : 6 messages en P1), pas d'ordre garanti sans clé.
+**27/11 — projet pratique « Bluesky × Kafka » lancé** (`bluesky_project/`) : flux public Bluesky Jetstream (WebSocket, ~440 évts/s, 65 % de likes, create/update/delete) préféré à Wikimedia (SSE, ~46/s). 9 milestones M0 → M8 qui couvrent toutes les notions Kafka (dont les labos optionnels et les 4 petits trous restants : RabbitMQ vs Kafka, ZooKeeper/KRaft, nommage de topic, transactions). Suivi : `bluesky_project/avancement.md` (journal) + `bluesky_project/docs/doc.html` (doc visuelle : architecture cliquable, frise, notions ; « ce qu'on va faire » puis « ce qu'on a fait »).
+**28/11 — app en direct ajoutée au projet :** dashboard qui grandit à chaque milestone ; stack FastAPI (backend = consumer Kafka, groupe `dashboard`, pont WebSocket vers le navigateur) + React/Vite + Tailwind + ECharts ; panneaux Pouls, Salle des machines, Viralité, Hashtags, Langues, Alertes, Rejeu.
+**28–30/11 — M0 (exploration Jetstream) terminé :** `explorer.py` (capture 30 s = 9 115 évts, analyse) ; structure en 3 étages, records ; décisions : clé `did`, `event_id = did + collection + rkey + rev` (un commit peut contenir plusieurs actions), `event_time = time_us`, payload complet (textes + pseudos gardés en local, suppressions plus tard). Mini-site `bluesky_project/docs/site/` (page API exploration). Test `cursor` reporté en M7. Vus en chemin : RabbitMQ vs Kafka, nombre de groupes vs partitions.
+**04–05/12 — M1 : Bluesky est entré dans Kafka.** Kafka dédié `bluesky-kafka` (`bluesky_project/docker-compose.yml`, `127.0.0.1:9092`, auto-création désactivée ; `lab-kafka` **arrêté, pas supprimé** : `docker start lab-kafka` pour revenir, mais conflit de port 9092 avec `bluesky-kafka`). Topic `bluesky.jetstream.v1` créé (6 partitions, RF 1, 24 h, segments 1 h). `producer.py --duree 30` : 12 270 reçus = 12 270 livrés, 0 erreur, 0 non envoyé ; `kafka-get-offsets` : somme des 6 high watermarks = 12 270. Piège : `compose up` pendant le conflit de port → conteneur sans réseau → `--force-recreate`. Page `docs/site/cheminement.html` (étapes 1 à 8 faites). Règle « correction d'orthographe » activable (mémoire).
+06–07/12 — A1 fait : `dashboard_consumer.py` (groupe `dashboard`, sans commit) relit les 12 270 messages ; labo 6 consumers = 1 partition chacun. Notions §6 (réplication) et Cheminement étape 9 ajoutés.
 
-## 7. Mémo VPS (pour plus tard)
+07–11/12 — A2 écrit, pas encore lancé : `bluesky_project/dashboard/api.py` (1 processus, thread Kafka + boucle asyncio, pont `call_soon_threadsafe`), relu ligne par ligne (décorateurs, asyncio/boucle, create_task, yield, Event, Queue ; démos /tmp/demo_loop.py et /tmp/deco.py). Page doc `docs/site/dashboard-api.html` (schéma relié, ordre d'exécution, carte du fichier, notions).
 
-- RAM : 7,6 Go au total, ~5 Go disponibles, + 2 Go de swap. Ports 9092 / 9093 / 8080 libres (vérifié le 16/11).
-- Ports 80/443 pris par `nginx-gateway` ; 10 conteneurs perso tournent déjà : ne pas les toucher.
-- La commande y est **`docker-compose`** (avec un tiret, v5.0.0) ; le plugin `docker compose` n'est pas installé.
+16/12 — **A2 validé** : fastapi 0.168.1 / uvicorn 0.58.0 installés ; 1 client WebSocket reçoit le JSON de 4 champs, toutes partitions ; 2 clients = mêmes messages, 1 seul consumer ; fermeture d'un client → `onglet fermé` ; Ctrl+C → `onglet fermé (0)`, `[kafka] consumer fermé`, arrêt propre.
+
+17/12 — **A2 terminé** : route `GET /` + `dashboard/static/index.html` (WebSocket, compteur, 50 dernières lignes colorées par partition) ; 2 onglets identiques (7 653 reçus chacun), Ctrl+C → « déconnecté ».
+
+17/12 — rangement : tout le groupe `dashboard` dans `bluesky_project/consumers/dashboard/` (`test-terminal.py` = ex-`dashboard_consumer.py`, `api.py`, `static/`) ; M2 ira dans `consumers/stockage/`. Cheminement : étape 10 = A2, `consumer.py` en 11.
+
+18/12 — **M2 terminé** : `consumers/stockage/consumer.py` (groupe `g_stockage`, `enable.auto.commit=False`, écriture SQLite PUIS commit synchrone, `INSERT OR IGNORE` sur `event_id`, base `bluesky_project/data/bluesky.db`). Labo 1 : 1er passage `earliest` = 34 433 lus/insérés, 2e passage = 0 lu (reprise au commit) ; `--describe` lu (CURRENT / LOG-END / LAG, `__consumer_offsets`). Labo 2 `--crash-apres 100` : crash P0/16273, commit resté à 16273 → relu, `ignorés 1`, 1 seule ligne (48 045 = 34 433 + 13 612). Labo 3 `--commit-avant --crash-apres 100` : crash P0/18565, commit à 18566 → jamais relu, `ignorés 0`, absent en base (62 003 = 48 045 + 13 959 − 1) : perte silencieuse. Vus en chemin : `auto.commit=True` (minuteur 5 s → pertes ET doublons), `asynchronous` (plus de doublons, pas de perte), high watermark vs LOG-END. Doc : Cheminement étape 11 + modale, Notions §7e-7g.
+
+19/12 — **M3 terminé** (lag + scaling), avec **Kafka UI** (`bluesky-kafka-ui`, http://127.0.0.1:8080, ajouté au `bluesky_project/docker-compose.yml`, `mem_limit 512m`) ; il a fallu un 2e listener `DOCKER://kafka:29092` sur `bluesky-kafka` (conteneur recréé, volume conservé). Topic : First Offset = low watermark, Next Offset = log-end ; la rétention 24 h a supprimé les messages > 24 h (P0 commence à 16 173) — ils restent en base. Lag : consumer arrêté + producer 30 s → Total lag 13 898 = livrés ; rattrapage 1 consumer ~110 msg/s (State EMPTY → STABLE, Consumer ID = id de membre donné par le broker, Host 172.21.0.1 = passerelle du réseau Docker). 3 consumers : 3 ID, 2 partitions chacun, ~195 msg/s (pas ×3 : SQLite un seul écrivain → goulot déplacé vers la destination ; solution = lots, M5). Base : 87 986 lignes, 0 doublon. Labo « kill -9 d'un des 3 consumers → rebalance après session.timeout » reporté à l'app React (A3).
+
+19/12 — **Organiser ses topics** (discussion + page doc `docs/site/organiser-topics.html`, 3 animations pas à pas) : un topic = un type d'événement, pas une source ; pourquoi le cours veut 2 sources dans 1 topic (consumers indépendants des sources, enveloppe) ; cas réels ; plusieurs types dans un topic quand l'ordre compte ; routage brut → topics par type (M4) ; une partition = (topic, numéro) ; bronze/argent/or ; ELT vs ETL (« le collecteur reste bête ») ; ordre (garder la clé à chaque maillon) ; piège : un like lisible à 2 endroits. Site refait en style « pâte à modeler » (`theme.css`), pages M2 et M3. Sources Guardian + GDELT notées pour un projet ultérieur. Kafka arrêté (exit 143) au 19/12 : `cd bluesky_project && docker compose up -d`.
+
+19/12 — **A3 démarré : l'interface React** (décision : UI temps réel maintenant, améliorée à chaque étape ; **tout le cours sur Bluesky d'abord, Vélib' à la fin** ; style coloré et lisible, PAS « pâte à modeler »). Node v26.15.1 via nvm. Backend `consumers/dashboard/live.py` (groupe `dashboard-live`, port 8001) : agrège et envoie 1 « tick » JSON/s (msg/s, types, partitions, derniers événements, lag de `g_stockage` mesuré par AdminClient + watermarks toutes les 2 s). Front `consumers/dashboard/ui/` (Vite 8 + React 19 + Tailwind 4 + ECharts 6, `127.0.0.1:5173`, proxy `/ws` → 8001) : panneaux Pouls, Types, Partitions, Salle des machines, Flux. Testé : 262 msg/s, lag 3 044 (EMPTY).
+
+Prochaine action : **séances 3-4 du cours (connecteurs)** — priorité au cours. En option ensuite : courbe du lag dans notre dashboard (panneau « Salle des machines »). Variante `enable.auto.commit=True` + `kill -9` non faite (optionnelle, théorie vue). React (A3) en bonus. Labo bonus noté : 3 brokers sur une machine (réplication, ISR, élection de leader, `min.insync.replicas`). Quiz séances 1-2 et séance 3 (connecteurs) en parallèle selon le calendrier.

@@ -1,0 +1,2344 @@
+MASTER 1 DATA & IA
+Collecte & ingestion données
+
+De l'ingestion brute à la donnée exploitable — architectures scalables, orchestration fiable et qualité en amont.
+
+Bilan du module
+Modalités d'évaluation
+1
+Projet fil rouge
+
+Architecture complète d'ingestion sur un jeu de données réel choisi par groupe. Livrables progressifs à chaque session.
+
+2
+QCM — 30 minutes
+
+Vérification des connaissances conceptuelles : architectures, Kafka, Airflow, qualité des données.
+
+3
+Soutenance orale
+
+Présentation du pipeline final avec démonstration technique et justification des choix d'architecture.
+
+Évaluations formatives
+
+Chaque séance inclut des points de contrôle et critères de réussite des TP.
+
+SESSION 1 
+Concevoir et construire l'ingestion
+
+Du script artisanal à l'architecture scalable : maîtriser Kafka, les connecteurs et les patterns d'ingestion.
+
+SÉANCE 1 · 
+Architecture d'ingestion scalable
+
+Comment ingérer de façon fiable et à grande échelle ? C'est la question directrice de cette première séance, qui pose les fondations conceptuelles de tout le module.
+
+Objectif principal
+
+Caractériser une source de données et choisir le bon pattern d'ingestion selon le contexte.
+
+Concepts clés
+
+Volume, vélocité, variété — batch vs streaming — pull, push, événementiel.
+
+Outils introduits
+
+Apache Kafka et Apache Airflow : deux rôles complémentaires dans l'architecture.
+
+Situation-problème : de la source brute à la donnée exploitable
+Le cas d'accroche
+
+Une entreprise reçoit des données de capteurs IoT, de logs applicatifs et d'une API tierce. Ces flux arrivent à des fréquences différentes, dans des formats hétérogènes, avec des volumes imprévisibles. Comment les centraliser de façon robuste pour alimenter un entrepôt de données ?
+
+« Comment ingérer de façon fiable et à grande échelle ? »
+
+Le parcours d'une donnée
+01
+Source brute
+
+API, BDD, fichiers, capteurs
+
+02
+Ingestion
+
+Collecte, transport, mise en file
+
+03
+Stockage intermédiaire
+
+Topic Kafka, bucket S3
+
+04
+Donnée exploitable
+
+Entrepôt, data lake, dashboard
+
+Les trois dimensions de l'ingestion
+
+Toute source de données peut être caractérisée selon trois axes issus du paradigme Big Data. Ces dimensions guident directement le choix de l'architecture d'ingestion.
+
+Volume
+
+Quantité totale de données à traiter. De quelques Mo/jour à plusieurs To/heure. Impacte le stockage, le parallélisme et les coûts.
+
+Vélocité
+
+Fréquence de génération des données. Du lot quotidien (batch) au flux en temps réel (streaming sub-seconde). Détermine la latence acceptable.
+
+Variété
+
+Diversité des formats : structuré (SQL), semi-structuré (JSON, CSV), non structuré (logs, images). Complexifie la normalisation.
+
+Vérification formative : classement de sources
+
+Classer les quatre sources suivantes selon les trois dimensions. grandeur.
+
+Source
+
+	
+
+Volume
+
+	
+
+Vélocité
+
+	
+
+Variété
+
+
+
+
+Capteurs IoT industriels
+
+	
+
+Élevé
+
+	
+
+Très haute
+
+	
+
+Faible
+
+
+
+
+Export CSV mensuel RH
+
+	
+
+Faible
+
+	
+
+Très basse
+
+	
+
+Faible
+
+
+
+
+API Twitter (tweets)
+
+	
+
+Moyen
+
+	
+
+Haute
+
+	
+
+Moyenne
+
+
+
+
+Logs applicatifs multi-services
+
+	
+
+Très élevé
+
+	
+
+Haute
+
+	
+
+Élevée
+
+Batch vs Streaming
+Ingestion Batch
+
+Les données sont collectées et traitées par blocs périodiques (toutes les heures, chaque nuit). Simple à implémenter et à rejouer.
+
+Latence : minutes à heures
+Coût infrastructure : modéré
+Complexité opérationnelle : faible
+Cas typique : ETL nocturne, rapport journalier
+Ingestion Streaming
+
+Les données sont traitées en continu, événement par événement, dès leur production. Permet des décisions quasi-instantanées.
+
+Latence : millisecondes à secondes
+Coût infrastructure : plus élevé
+Complexité opérationnelle : plus forte
+Cas typique : détection de fraude, alertes temps réel
+
+Le choix n'est pas toujours binaire : des architectures hybrides  combinent les deux approches selon les besoins des consommateurs de données.
+
+Patterns d'interaction
+Pull
+
+Le consommateur interroge la source à intervalles réguliers pour vérifier s'il y a de nouvelles données.
+
+Exemple : un script Python qui appelle une API REST toutes les 15 minutes.
+
+Push
+
+La source envoie activement les données vers le consommateur dès qu'un événement se produit.
+
+Exemple : un webhook GitHub notifiant un pipeline CI/CD à chaque commit.
+
+Événementiel
+
+Un bus de messages découple producteurs et consommateurs. La source publie, les consommateurs s'abonnent.
+
+Exemple : un topic Kafka reliant des microservices indépendants.
+
+PATTERNS D'INGESTION
+Pattern d'interaction — Pull
+
+Le consommateur initie périodiquement la communication pour extraire les données disponibles.
+
+
+
+
+
+
+
+import time
+import requests
+
+while True:
+    response = requests.get(
+        "https://api.example.com/orders"
+    )
+    print(response.json())
+
+    time.sleep(900)  # 15 minutes
+Avantages clés
+Simple à implémenter : client HTTP standard sans infrastructure lourde
+Contrôle du débit : le consommateur dicte son rythme selon ses capacités
+Facilité de reprise : rejeu aisé en cas d'échec
+Limites opérationnelles
+Requêtes à vide : consommation réseau et quota API même sans nouvelle donnée
+Latence intrinsèque : la fraîcheur dépend de l'intervalle de polling (ex. 15 min)
+Risque de rate-limiting : pénalités si la fréquence est trop agressive
+PATTERNS D'INGESTION
+Pattern d'interaction — Push
+
+La source envoie activement les données au consommateur dès qu'un événement survient, sans interrogation périodique.
+
+un webhook est comme une sonnette. Au lieu de vérifier toutes les 15 minutes si quelqu'un est là, tu reçois une notification dès que quelqu'un sonne
+
+Avantages clés
+Temps réel : transmission instantanée dès la survenue de l'événement
+Efficience réseau : élimination des requêtes périodiques à vide
+Économie de ressources : déclenchement à l'usage uniquement
+Limites opérationnelles
+Endpoint requis : le consommateur doit exposer un serveur/listener public
+Gestion de la charge : risque de submersion si la source subit un pic d'activité
+Mécanisme de rejeu : perte de messages sans retry côté émetteur
+PATTERNS D'INGESTION
+Pattern d'interaction — Événementiel
+
+Les producteurs publient des événements dans un journal distribué sans connaître les consommateurs, assurant un découplage total.
+
+Principe de découplage
+
+Un bus de messages (comme Apache Kafka) agit comme tampon persistant : chaque consommateur lit à son propre rythme sans impacter la source.
+
+« Produire une fois, consommer à l'infini et en temps réel. »
+
+from kafka import KafkaProducer
+import json
+
+producer = KafkaProducer(
+    bootstrap_servers='localhost:9092',
+    value_serializer=lambda v: json.dumps(v).encode('utf-8')
+)
+
+producer.send('orders_topic', {'order_id': 42, 'amount': 99.5})
+producer.flush()
+Avantages clés
+Découplage strict : producteurs et consommateurs évoluent indépendamment
+Tolérance aux pannes : rétention persistante sur disque permettant le rejeu
+Scalabilité horizontale : répartition aisée de la charge par partitions
+Limites opérationnelles
+Complexité d'infrastructure : cluster distribué lourd à déployer et superviser
+Ordre des messages : garanti uniquement au sein d'une même partition
+Gestion du schéma : gouvernance stricte requise (ex. Schema Registry)
+PATTERNS D'INGESTION
+Pattern d'interaction — Événementiel
+
+Un événement, plusieurs traitements indépendants
+
+
+
+
+
+
+
+
+
+AIDE À LA DÉCISION
+Arbre de décision : choisir son pattern
+
+Le bon pattern découle de trois questions clés : la latence exigée, le nombre de consommateurs et la capacité d'émission de la source.
+
+Tolérance à la latence
+
+> Quelques minutes ?
+
+→ Pull (Batch) : simple, robuste et maîtrisé par le récepteur (ex. cron Airflow, API REST).
+
+Temps réel & 1 consommateur
+
+Secondes / un seul récepteur ?
+
+→ Push (Webhook) : économique et instantané, si la source sait émettre vers une URL publique.
+
+Temps réel & multi-usages
+
+Multi-consommateurs / gros volume ?
+
+→ Événementiel (Kafka) : découplage total, rejeu possible et absorption des pics de charge.
+
+AIDE À LA DÉCISION
+Arbre de décision : choisir son pattern
+
+Règle pratique : commencez toujours par le plus simple (Pull). Ne basculez vers Kafka que si la faible latence et le multi-consommation l'exigent réellement.     
+
+Activité de conception en groupe
+Consigne
+
+En groupes de 2-3, choisissez l'un des trois cas réels ci-contre. Produisez un schéma d'architecture (papier ou outil de votre choix) justifiant le pattern retenu et les composants impliqués.
+
+Durée : 20 minutes de conception 
+
+Les trois cas
+Cas A — E-commerce
+
+Suivi des clics et paniers abandonnés en temps réel (100k événements/min).
+
+Cas B — Santé publique
+
+Collecte quotidienne des données épidémiologiques de 300 hôpitaux via API.
+
+Cas C — Smart City
+
+Flux de capteurs de qualité de l'air dans 50 quartiers, alertes dépassement de seuils.
+
+ARCHITECTURE TEMPS RÉEL
+Qu'est-ce qu'Apache Kafka ?
+
+Apache Kafka est une plateforme distribuée de streaming d'événements conçue pour ingérer, stocker et traiter des flux continus à très grande échelle.
+
+Qu'est-ce qu'Apache Kafka ?
+
+Un journal distribué de commit (distributed commit log) hautement disponible, partitionné et tolérant aux pannes, servant de colonne vertébrale aux architectures découplées.
+
+           Kafka ne "pousse" pas aux consommateurs : il persiste les flux sur disque et laisse chaque client lire à sa vitesse via des offsets.         
+
+ARCHITECTURE DES DONNÉES
+Du couplage fort au journal distribué
+
+Remplacer les connexions directes point-à-point par un journal d'événements persistant pour libérer l'évolutivité du système.
+
+Point-à-point : Couplage fort
+
+Architecture en spaghetti
+
+Interdépendance critique : chaque nouveau service impose de modifier l'émetteur source
+Propagation d'erreurs : l'indisponibilité d'un récepteur bloque la chaîne d'envoi
+Multiplication des flux : 
+𝑂
+(
+𝑁
+×
+𝑀
+)
+O(N×M) connexions directes ingérables
+Kafka : Journal distribué
+
+Découplage complet via buffer persistant
+
+Publication unique : la source écrit dans un topic sans connaître les lecteurs
+Lecture autonome : chaque consommateur avance à sa vitesse via son propre offset
+Architecture pérenne : ajout immédiat de nouveaux cas d'usage sans impact amont
+
+Impact architectural : Kafka transforme un réseau fragile en une topologie en étoile résiliente, où le stockage sur disque autorise le rejeu historique des événements.
+
+Modèle conceptuel de Kafka
+Brokers
+
+Serveurs Kafka qui stockent et distribuent les messages. Un cluster comporte généralement 3+ brokers pour la haute disponibilité.
+
+Topics
+
+Canaux logiques de publication. Un topic commandes regroupe tous les événements de commande. Les topics sont persistants et durables.
+
+Partitions
+
+Chaque topic est divisé en partitions. L'ordre est garanti au sein d'une partition. Plus de partitions = plus de parallélisme de lecture et d'écriture.
+
+le broker est le serveur, le topic est le canal de messages, et la partition est une partie ordonnée du topic qui permet notamment le parallélisme.
+
+Exemple
+
+Un message dans commandes pourrait être :
+
+{
+  "commande_id": 1042,
+  "montant": 59.90,
+  "statut": "payée"
+}
+
+Comment les trois notions s’articulent:
+
+Cluster Kafka
+├── Broker 1
+│   └── Partition 0 du topic commandes
+├── Broker 2
+│   └── Partition 1 du topic commandes
+└── Broker 3
+    └── Partition 2 du topic commandes
+
+Comment une commande circule dans Kafka.
+
+Application e-commerce
+        │
+        │ publie les commandes
+        ▼
+   Topic : commandes
+   ┌──────────┬──────────┬──────────┐
+   │Partition 0│Partition 1│Partition 2│
+   │ Cmd #101  │ Cmd #102  │ Cmd #103  │
+   │ Cmd #104  │ Cmd #105  │ Cmd #106  │
+   └──────────┴──────────┴──────────┘
+        │
+        ▼
+   Consommateurs
+   ├── Service de facturation
+   └── Service de préparation
+KAFKA EN PRATIQUE
+Offsets et sémantique de lecture
+
+L'offset est la position d'un message dans une partition — un entier croissant, unique par partition. Il détermine avec précision la progression de chaque lecteur.
+
+Immuabilité et ordre
+
+Les messages sont ajoutés en fin de journal (append-only). L'ordre strict est garanti au sein de chaque partition grâce aux numéros d'offset croissants (0, 1, 2...).
+
+Autonomie de lecture
+
+Le curseur d'avancement est conservé côté consommateur (topic __consumer_offsets). Plusieurs applications lisent la même partition à des rythmes totalement indépendants.
+
+Capacité de rejeu
+
+En cas de bug ou de panne, il suffit de repositionner l'offset vers l'arrière (rewind) pour retraiter l'historique sans impact sur les producteurs amont.
+
+À retenir : Contrairement à une file d'attente classique (RabbitMQ), lire un message dans Kafka ne le supprime pas : seul le pointeur d'offset avance.
+
+Schéma intégrateur : Producer → Topic → Consumer
+
+Ce schéma illustre le flux complet : 
+
+le producer publie dans un topic partitionné, les partitions distribuent la charge, et les consumers d'un même groupe se répartissent les partitions pour traiter en parallèle.
+
+Kafka et Airflow : complémentarité des rôles
+
+Dimension
+
+	
+
+Apache Kafka
+
+	
+
+Apache Airflow
+
+
+
+
+Nature
+
+	
+
+Bus de messages / journal distribué
+
+	
+
+Orchestrateur de workflows
+
+
+
+
+Modèle
+
+	
+
+Transport continu (streaming)
+
+	
+
+Exécution planifiée (batch/DAG)
+
+
+
+
+Unité
+
+	
+
+Message / événement
+
+	
+
+Tâche / DAG run
+
+
+
+
+Latence
+
+	
+
+Millisecondes
+
+	
+
+Secondes à minutes
+
+
+
+
+Rejeu
+
+	
+
+Par reset d'offset
+
+	
+
+Par backfill ou clear de tâche
+
+En pratique, Airflow orchestre des tâches qui utilisent Kafka : un DAG peut déclencher un producer ou monitorer le lag d'un consumer group.
+
+TP : Déploiement avec Docker Compose
+Objectifs du TP
+01
+Lancer l'environnement
+
+Démarrer Kafka + Zookeeper + Airflow via docker-compose up(Les versions récentes de Kafka peuvent fonctionner sans ZooKeeper, grâce à un mode appelé KRaft. Dans ce mode, Kafka gère lui-même les informations de coordination et de métadonnées)
+
+02
+Créer un topic
+
+Créer le topic test-ingestion avec 3 partitions depuis la CLI Kafka
+
+03
+Vérifier Airflow
+
+Accéder à l'interface web Airflow sur localhost:8080
+
+Critères de réussite
+Topic créé et visible dans l'UI Kafka
+Interface Airflow accessible et fonctionnelle
+Produire et consommer un premier message test
+Vérifier la répartition des partitions
+Cadrage du projet fil rouge
+
+Le projet mobilise l'ensemble des compétences du module. Chaque groupe construit un pipeline d'ingestion complet sur un jeu de données réel.
+
+Accessibilité
+
+Source disponible publiquement ou via une API avec clé gratuite. Pas de données sensibles sans anonymisation.
+
+Volume
+
+Au moins 10 000 enregistrements disponibles. Volume suffisant pour observer les compromis de parallélisme.
+
+Variété
+
+Idéalement deux sources complémentaires (ex : API + fichiers historiques) pour justifier plusieurs connecteurs.
+
+Pertinence
+
+Sujet présentant un intérêt analytique réel, motivant la question « pourquoi ingérer ces données ? »
+
+Architecture cible du projet fil rouge
+
+Chaque groupe met en œuvre une chaîne de traitement complète, organisée en quatre couches modulaires et découplées.
+
+kafka-airflow/
+├── data/
+│   ├── input/
+│   │   └── ventes.csv
+│   └── output/
+│       └──
+│
+├── airflow/
+│   └── dags/
+│       └── traiter_ventes.py
+│
+├── kafka/
+│   └── scripts/
+│       ├── producer.sh
+│       └── consumer.sh
+│
+├── docker-compose.yml
+└── README.md
+Bilan — Séance 1
+3 dimensions
+
+Volume, vélocité, variété caractérisent toute source de données.
+
+2 paradigmes
+
+Batch et streaming, avec leurs compromis de latence, coût et complexité.
+
+3 patterns
+
+Pull, push, événementiel — le choix dépend du contexte.
+
+Kafka
+
+Journal distribué : brokers, topics, partitions, offsets.
+
+Question pour la séance 2 : « Comment un programme écrit-il vraiment dans un topic Kafka ? Que se passe-t-il si le message n'est pas livré ? »
+
+SÉANCE 2 · 23 NOVEMBRE
+Kafka en pratique
+
+Après les concepts, le code. Cette séance traduit le modèle conceptuel de Kafka en implémentation Python concrète, en abordant les décisions techniques qui impactent la fiabilité.
+
+Producer Python
+
+Configuration, sérialisation, acquittements et clé de message avec confluent-kafka.
+
+Consumer Groups
+
+Montée en charge horizontale, assignation des partitions et rebalancing automatique.
+
+Garanties de livraison
+
+At-most-once, at-least-once, exactly-once : comprendre les compromis et gérer les offsets.
+
+Anatomie d'un Producer Kafka
+Paramètres essentiels
+bootstrap.servers
+
+Adresses des brokers Kafka pour l'initialisation de la connexion. Ex : localhost:9092
+
+linger.ms
+
+Temps d'attente avant d'envoyer un batch. Augmenter améliore le débit au prix de la latence.
+
+batch.size
+
+Taille maximale d'un batch en octets. Ajuster selon le volume de messages produits.
+
+Exemple minimal
+from confluent_kafka import Producer
+
+p = Producer({
+ 'bootstrap.servers': 'localhost:9092',
+ 'linger.ms': 5,
+ 'batch.size': 16384
+})
+
+p.produce('commandes',
+ key='user-42',
+ value='{"montant": 99.9}')
+p.flush()
+Sérialisation des messages
+
+Kafka transporte des tableaux d'octets bruts. La sérialisation transforme un objet Python en octets ; la désérialisation fait l'inverse. Le choix du format impacte la compatibilité, la taille et l'évolutivité du schéma.
+
+String / UTF-8
+
+Lisible, debugging facile. Aucune validation de schéma. Suffisant pour les cas simples.
+
+JSON
+
+Flexible, auto-descriptif. Verbeux (redondance des noms de champs). Standard de fait pour les APIs REST.
+
+Avro
+
+Schéma binaire compact, évolution gérée via Schema Registry. Recommandé en production pour les gros volumes.
+
+En cours, nous utiliserons JSON pour sa simplicité de debugging. En projet, vous êtes encouragés à expérimenter Avro pour l'évaluation finale.
+
+Acquittements : le compromis durabilité/latence
+
+acks
+
+	
+
+Comportement
+
+	
+
+Durabilité
+
+	
+
+Latence
+
+
+
+
+0
+
+	
+
+Fire and forget — aucune attente de confirmation
+
+	
+
+❌ Aucune garantie
+
+	
+
+⚡ Minimale
+
+
+
+
+1
+
+	
+
+Attente de l'accusé du leader seulement
+
+	
+
+⚠️ Perte si leader tombe avant réplication
+
+	
+
+🔶 Faible
+
+
+
+
+all
+
+	
+
+Attente de tous les réplicas in-sync
+
+	
+
+✅ Maximale
+
+	
+
+🐢 Plus élevée
+
+En production, acks=all combiné avec min.insync.replicas=2 est le réglage recommandé pour des données critiques.
+
+Clé de message et partitionnement
+
+La clé de message détermine dans quelle partition un message sera écrit. Kafka applique la fonction :
+
+partition = hash(key) % nb_partitions
+
+Propriété fondamentale : tous les messages ayant la même clé vont dans la même partition, garantissant leur ordre relatif.
+
+Clé = identifiant utilisateur → toutes les commandes d'un utilisateur sont ordonnées
+Clé = identifiant capteur → la séquence temporelle est préservée par capteur
+Clé nulle → round-robin entre partitions, maximise le débit
+Attention
+
+Un mauvais choix de clé peut créer des partitions chaudes (hot partitions) : si une clé est beaucoup plus fréquente que les autres, une partition sera surchargée pendant que les autres restent sous-utilisées.
+
+Anatomie d'un Consumer Kafka
+La boucle de poll
+
+Un consumer tourne en boucle infinie, appelant poll() pour récupérer des messages. Chaque appel retourne un batch de messages des partitions assignées.
+
+01
+Connexion et abonnement
+
+Connexion aux brokers, abonnement au topic, rejoindre le consumer group
+
+02
+Boucle poll()
+
+Récupérer les messages, désérialiser, traiter
+
+03
+Commit de l'offset
+
+Confirmer le traitement pour permettre la reprise
+
+Exemple minimal
+from confluent_kafka import Consumer
+
+c = Consumer({
+ 'bootstrap.servers': 'localhost:9092',
+ 'group.id': 'mon-groupe',
+ 'auto.offset.reset': 'earliest'
+})
+c.subscribe(['commandes'])
+
+while True:
+ msg = c.poll(1.0)
+ if msg is None: continue
+ print(msg.value().decode())
+ c.commit()
+Configuration et commit des offsets
+group.id
+
+Identifiant du consumer group. Tous les consumers partageant ce group.id se répartissent les partitions.
+
+auto.offset.reset
+
+earliest : lire depuis le début. latest : lire seulement les nouveaux messages. Critique lors du premier démarrage.
+
+Commit automatique
+
+Simple mais risqué : l'offset est commité avant la fin du traitement. Un crash peut entraîner une perte de données.
+
+Commit manuel
+
+L'offset est commité après traitement réussi. Plus de contrôle, nécessaire pour at-least-once.
+
+Consumer Groups : partage de la charge
+
+Un consumer group est un ensemble de consumers coopérant pour traiter un topic. Kafka assigne automatiquement les partitions entre les membres du groupe.
+
+1 consommateur
+
+Lit 4 partitions (lent)
+
+2 consommateurs
+
+Chacun lit 2 partitions (équilibré)
+
+4 consommateurs
+
+Chacun lit 1 partition (parallélisme max)
+
+5 consommateurs
+
+1 reste inactif (gaspillage)
+
+Règle fondamentale : le nombre de consumers actifs dans un groupe ne peut pas dépasser le nombre de partitions. Les consumers excédentaires restent inactifs.
+
+Sémantiques de livraison
+At-most-once
+
+L'offset est commité avant le traitement. Un message peut être perdu mais jamais dupliqué. Acceptable pour les métriques non critiques.
+
+At-least-once
+
+L'offset est commité après traitement. Un message peut être traité plusieurs fois en cas de crash. Le consommateur doit être idempotent.
+
+Exactly-once
+
+Garantie forte : chaque message est traité exactement une fois. Nécessite les transactions Kafka. Complexe et coûteux, réservé aux cas critiques.
+
+Offsets, reprise et idempotence
+La reprise après crash
+
+Avec at-least-once, un consumer peut recevoir des messages déjà traités. La solution est de rendre le traitement idempotent : appliquer l'opération deux fois produit le même résultat qu'une seule fois.
+
+Utiliser un identifiant unique par message comme clé primaire (upsert)
+Vérifier si le message a déjà été traité avant d'agir
+Utiliser des transactions côté base de données cible
+Lecture du lag consumer
+
+Le lag est le nombre de messages en attente de traitement : lag = offset_fin - offset_consommé. Un lag croissant signale que le consumer ne suit pas le rythme de production — premier indicateur d'alerte d'un pipeline.
+
+Bilan — 
+
+Question de transition vers S3 : « Nos producers écrivent depuis Python — mais comment structurer ce code pour qu'il soit réutilisable sur n'importe quelle source ? »
+
+Connecteurs personnalisés : APIs REST
+
+Les scripts ad hoc fonctionnent, mais ils accumulent la dette technique. Cette séance introduit un patron de conception pour des connecteurs réutilisables, robustes et maintenables.
+
+Réutilisabilité
+
+Une interface commune source → événement applicable à toute API.
+
+Sécurité
+
+Authentification propre : clé d'API, OAuth2, secrets hors du code.
+
+Robustesse
+
+Pagination, rate limiting, erreurs HTTP, extraction incrémentale.
+
+Le problème des scripts ad hoc
+Ce que l'on évite
+# script_api_meteo.py
+import requests, json
+r = requests.get(
+  "https://api.meteo.fr/v1/data",
+  headers={"X-Key": "ABC123"})
+data = r.json()
+
+
+
+Résultat : code non testable, non réutilisable, secrets exposés, aucune stratégie d'erreur.
+
+Les limites concrètes
+Duplication : chaque nouvelle source recopie les mêmes mécanismes
+Dette technique : impossible à tester unitairement
+Fragilité : un changement dans l'API casse tout le script
+Sécurité : les secrets finissent dans le dépôt Git
+Opacité : impossible de savoir où s'est arrêtée l'extraction
+Interface : source → événement
+
+Le principe fondateur du connecteur réutilisable : toute source peut être abstraite en trois méthodes.
+
+1
+extract()
+
+Appeler la source (API, BDD, fichier). Gérer l'authentification, la pagination et les erreurs HTTP.
+
+2
+to_event()
+
+Transformer le résultat brut en enveloppe d'événement standard : source, id, timestamp, payload.
+
+3
+publish()
+
+Produire l'événement dans le topic Kafka approprié avec la clé correcte.
+
+Cette séparation des responsabilités facilite les tests unitaires : on peut tester to_event() sans Kafka, et publish() avec un broker de test.
+
+Enveloppe d'événement standard
+Structure recommandée
+{
+  "source": "api-meteo-nationale",
+  "event_id": "evt-20241123-00042",
+  "timestamp": "2024-11-23T14:30:00Z",
+  "schema_version": "1.0",
+  "payload": {
+    "station_id": "75056",
+    "temperature": 12.3,
+    "humidity": 78
+  }
+}
+Pourquoi cette structure ?
+source : traçabilité de l'origine
+event_id : déduplication possible
+timestamp : horodatage de production (≠ ingestion)
+schema_version : évolution sans rupture
+payload : données métier isolées
+
+Structure du dépôt : les connecteurs vivent dans connectors/, un fichier par source.
+
+Authentification : clé d'API et secrets
+Gestion des secrets
+
+Règle absolue : jamais de secret dans le code ou le dépôt Git. Les secrets se gèrent via :
+
+Variables d'environnement (os.environ.get())
+Fichier .env chargé avec python-dotenv (ajouté au .gitignore)
+Gestionnaire de secrets (Vault, AWS Secrets Manager) en production
+Exemple correct
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+API_KEY = os.environ.get("METEO_API_KEY")
+if not API_KEY:
+    raise ValueError(
+        "METEO_API_KEY manquante")
+
+headers = {"X-API-Key": API_KEY}
+
+Un secret commité dans Git reste dans l'historique même après suppression. Révoquer immédiatement et générer une nouvelle clé.
+
+OAuth2 : flux client credentials
+Envoi
+
+App envoie client_id et client_secret
+
+Token
+
+Serveur retourne access_token et expires_in
+
+Utilisation
+
+App utilise Authorization: Bearer
+
+Renouveler
+
+Token expire, relancer le flux
+
+Le flux client credentials est adapté aux communications machine-to-machine sans intervention humaine. Stocker le token en mémoire avec son heure d'expiration (expires_in) et le renouveler automatiquement avant expiration.
+
+Pagination : trois stratégies
+
+Stratégie
+
+	
+
+Mécanisme
+
+	
+
+Exemple
+
+	
+
+Limitation
+
+
+
+
+Offset/Limit
+
+	
+
+Paramètres ?offset=0&limit=100
+
+	
+
+GitHub API
+
+	
+
+Données manquantes si insertion pendant la lecture
+
+
+
+
+Curseur
+
+	
+
+Token opaque pointant sur la position
+
+	
+
+Twitter, Stripe
+
+	
+
+Ne permet pas de sauter directement à une page
+
+
+
+
+Liens
+
+	
+
+En-tête Link: rel="next"
+
+	
+
+GitHub (alternative)
+
+	
+
+Couplage fort à l'implémentation serveur
+
+Préférer le curseur pour les APIs à haute vélocité, l'offset/limit pour les petits volumes.
+
+Rate Limiting et Backoff
+Stratégie de gestion
+01
+Détecter
+
+Code HTTP 429 Too Many Requests
+
+02
+Lire l'en-tête
+
+Retry-After: 60 (secondes à attendre)
+
+03
+Backoff exponentiel
+
+Si pas d'en-tête : attendre 2^n secondes + jitter
+
+04
+Abandonner si nécessaire
+
+Après N tentatives, logger et passer au suivant
+
+Implémentation
+import time, random
+
+def with_backoff(fn, max_retries=5):
+ for attempt in range(max_retries):
+ resp = fn()
+ if resp.status_code == 429:
+ wait = int(resp.headers.get(
+ 'Retry-After',
+ 2 ** attempt))
+ # Jitter pour éviter thundering herd
+ time.sleep(wait + random.uniform(0, 1))
+ continue
+ return resp
+ raise Exception("Max retries dépassé")
+Extraction incrémentale
+
+Extraire toutes les données à chaque exécution est inefficace et souvent interdit par les quotas d'API. L'extraction incrémentale ne récupère que les nouveaux enregistrements depuis la dernière extraction.
+
+Paramètre « depuis »
+
+Passer ?since=2024-11-23T14:00:00Z à l'API. Nécessite que l'API supporte ce filtrage temporel.
+
+Curseur sauvegardé
+
+Stocker le dernier identifiant ou timestamp traité dans un fichier ou une BDD. Recharger à chaque exécution.
+
+Stockage de l'état
+
+Fichier JSON local (state.json) pour les tests. Redis ou une table dédiée en production.
+
+Gestion des erreurs HTTP
+
+Code
+
+	
+
+Catégorie
+
+	
+
+Comportement recommandé
+
+	
+
+Exemples
+
+
+
+
+2xx
+
+	
+
+Succès
+
+	
+
+Traiter normalement
+
+	
+
+200 OK, 201 Created
+
+
+
+
+400
+
+	
+
+Erreur client
+
+	
+
+Logguer et ne pas réessayer (bug dans le code)
+
+	
+
+Bad Request, Unprocessable Entity
+
+
+
+
+401, 403
+
+	
+
+Authentification
+
+	
+
+Alerter immédiatement (secret expiré ou révoqué)
+
+	
+
+Unauthorized, Forbidden
+
+
+
+
+404
+
+	
+
+Ressource absente
+
+	
+
+Logguer, ne pas réessayer
+
+	
+
+Not Found
+
+
+
+
+429
+
+	
+
+Rate limit
+
+	
+
+Backoff + retry (voir slide précédent)
+
+	
+
+Too Many Requests
+
+
+
+
+5xx
+
+	
+
+Erreur serveur
+
+	
+
+Retry avec backoff (erreur transitoire)
+
+	
+
+Internal Server Error
+
+Les 5 propriétés d'un bon connecteur
+Connecteurs : bases relationnelles et cloud storage
+
+Même interface de connecteur, nouvelles sources. Cette séance complète la boîte à outils d'ingestion avec deux types de sources omniprésents en entreprise.
+
+Bases relationnelles
+
+Extraction par lots avec SQLAlchemy, watermark pour l'incrémental, aperçu du CDC pour les cas avancés.
+
+Cloud Storage
+
+Lecture et écriture dans des buckets S3/MinIO avec boto3. Choix de format : Parquet vs JSON Lines.
+
+SQLAlchemy : extraction par lots
+Concepts clés
+
+SQLAlchemy est une ORM Python qui abstrait le dialecte SQL. Pour l'ingestion, on utilise le mode Core (SQL brut) pour les performances.
+
+from sqlalchemy import create_engine, text
+
+engine = create_engine(
+    "postgresql://user:pwd@host/db")
+
+with engine.connect() as conn:
+    result = conn.execute(text("""
+        SELECT * FROM commandes
+        WHERE updated_at > :watermark
+        LIMIT 1000
+    """), {"watermark": last_run})
+Lecture par lots (chunking)
+
+Pour les grandes tables, ne jamais charger tout en mémoire. Utiliser yield_per() ou des offsets successifs :
+
+BATCH_SIZE = 10_000
+offset = 0
+
+while True:
+ rows = conn.execute(text("""
+ SELECT * FROM events
+ ORDER BY id
+ LIMIT :size OFFSET :offset
+ """), {"size": BATCH_SIZE,
+ "offset": offset}).fetchall()
+ if not rows: break
+ process_batch(rows)
+ offset += BATCH_SIZE
+Watermark : extraction incrémentale SQL
+
+Le watermark est une colonne de suivi permettant de n'extraire que les lignes modifiées depuis la dernière extraction. Deux approches complémentaires :
+
+Colonne updated_at
+
+Timestamp de dernière modification. Flexible, permet de capturer les mises à jour. Condition : la colonne doit être indexée et mise à jour à chaque modification.
+
+Identifiant croissant
+
+Séquence auto-incrémentée (id SERIAL). Ne capture que les insertions, pas les mises à jour. Plus fiable sur les horloges.
+
+Stocker le dernier watermark traité dans un fichier d'état ou une table de métadonnées dédiée (ingestion_checkpoints).
+
+Limites du watermark et aperçu du CDC
+Limites du watermark
+Horloges non synchronisées : un enregistrement avec un timestamp légèrement en retard peut être manqué
+Mises à jour invisibles : si updated_at n'est pas maintenu correctement
+Suppressions invisibles : un DELETE ne laisse aucune trace dans la table
+Transactions longues : données validées après le watermark de la fenêtre
+Change Data Capture (CDC)
+
+Le CDC lit directement le journal de transactions de la base (WAL pour PostgreSQL, binlog pour MySQL). Il capture toutes les opérations : INSERT, UPDATE, DELETE.
+
+Outils : Debezium (connecteur Kafka dédié). Préférer le CDC quand les suppressions sont critiques ou que la table ne dispose pas de colonne de timestamp fiable.
+
+Cloud Storage : S3 et MinIO
+Buckets
+
+Conteneurs de haut niveau. Équivalent d'un répertoire racine. Les politiques d'accès s'appliquent au niveau du bucket.
+
+Objets
+
+Fichiers stockés avec une clé (chemin). Pas de vrai système de fichiers — la hiérarchie est simulée par des préfixes.
+
+MinIO
+
+Implémentation open-source compatible S3, déployable localement avec Docker. API identique à AWS S3 — même code, différente URL d'endpoint.
+
+boto3 : lire et écrire dans S3/MinIO
+Écriture
+import boto3
+
+s3 = boto3.client(
+    's3',
+    endpoint_url='http://localhost:9000',
+    aws_access_key_id='minioadmin',
+    aws_secret_access_key='minioadmin'
+)
+
+# Écrire un fichier JSON
+s3.put_object(
+    Bucket='raw-data',
+    Key='meteo/2024/11/23/batch_001.json',
+    Body=json.dumps(records).encode()
+)
+Lecture
+# Lire un objet
+response = s3.get_object(
+ Bucket='raw-data',
+ Key='meteo/2024/11/23/batch_001.json')
+data = json.loads(
+ response['Body'].read())
+
+# Lister les objets d'un préfixe
+paginator = s3.get_paginator(
+ 'list_objects_v2')
+pages = paginator.paginate(
+ Bucket='raw-data',
+ Prefix='meteo/2024/11/23/')
+
+for page in pages:
+ for obj in page['Contents']:
+ print(obj['Key'])
+Formats : Parquet vs JSON Lines
+
+Critère
+
+	
+
+Parquet
+
+	
+
+JSON Lines
+
+
+
+
+Organisation
+
+	
+
+Colonnaire (stockage par colonne)
+
+	
+
+Un enregistrement JSON par ligne
+
+
+
+
+Compression
+
+	
+
+Très efficace (jusqu'à 10x)
+
+	
+
+Modérée (gzip possible)
+
+
+
+
+Schéma
+
+	
+
+Typé et embarqué dans le fichier
+
+	
+
+Schéma implicite, flexible
+
+
+
+
+Lecture partielle
+
+	
+
+Oui — lire seulement certaines colonnes
+
+	
+
+Non — lire ligne par ligne
+
+
+
+
+Debugging
+
+	
+
+Binaire, nécessite un outil
+
+	
+
+Lisible directement avec cat
+
+
+
+
+Cas d'usage
+
+	
+
+Analyses, data warehouse, ML
+
+	
+
+Logs, streaming, debugging
+
+Règle pratique : Parquet pour le stockage long terme et les analyses, JSON Lines pour les fichiers temporaires et les pipelines de debugging.
+
+Bilan — Session 1
+
+À l'issue des quatre premières séances, votre projet doit atteindre l'état d'avancement suivant :
+
+Architecture documentée
+
+Schéma d'architecture justifiant le choix du pattern d'ingestion, avec les dimensions V3 de vos sources.
+
+Topic Kafka créé
+
+Nommage, nombre de partitions et clé de partitionnement documentés et justifiés.
+
+Deux connecteurs fonctionnels
+
+Connecteur principal (API REST ou BDD) + connecteur secondaire (cloud storage ou seconde source). Les cinq propriétés respectées.
+
+SESSION 2 · 
+Orchestrer et superviser
+
+Un pipeline qui fonctionne manuellement n'est pas un pipeline de production. Cette session transforme vos connecteurs en un système automatisé, observable et fiable.
+
+SÉANCE 5 · 18 DÉCEMBRE
+Orchestration avec Apache Airflow
+
+Trois semaines se sont écoulées depuis la session 1. Avant d'aller plus loin, réactivons les fondamentaux d'Airflow : DAG, tâches, opérateurs, scheduler.
+
+DAG avancés
+
+Dépendances complexes, branchements conditionnels, trigger rules pour les cas d'erreur.
+
+Résilience
+
+Retries, backoff exponentiel, timeouts. Typologies d'erreurs et stratégies de reprise.
+
+Kafka dans un DAG
+
+Idempotence, reprise, backfill — exécuter sans dupliquer les données.
+
+Réactivation Airflow
+
+Répondez aux questions suivantes avant de poursuivre — 3 semaines se sont écoulées depuis la séance 4 :
+
+Qu'est-ce qu'un DAG ?
+
+Définissez DAG, expliquez pourquoi il doit être acyclique et donnez un exemple de tâches avec dépendance.
+
+Rôle du scheduler
+
+Que fait le scheduler Airflow ? Quelle est la différence entre un DAG run et une task instance ?
+
+Kafka vs Airflow
+
+Reprenez le tableau de complémentarité : pourquoi ne peut-on pas remplacer Kafka par Airflow pour le streaming ?
+
+Dépendances et branchements
+Syntaxe des dépendances
+from airflow.decorators import task
+from airflow import DAG
+
+with DAG('pipeline') as dag:
+    extract = task(extract_fn)()
+    transform = task(transform_fn)()
+    load = task(load_fn)()
+
+    # Chaîne simple
+    extract >> transform >> load
+
+    # Fan-out (parallèle)
+    extract >> [transform_a, transform_b]
+
+    # Fan-in (attendre tous)
+    [transform_a, transform_b] >> load
+BranchPythonOperator
+from airflow.operators.branch import \
+    BranchPythonOperator
+
+def choose_path(**context):
+    volume = context['ti'].xcom_pull(
+        task_ids='check_volume')
+    if volume > 10_000:
+        return 'process_large'
+    return 'process_small'
+
+branch = BranchPythonOperator(
+    task_id='router',
+    python_callable=choose_path
+)
+
+Le branchement permet d'adapter le workflow au contexte d'exécution.
+
+Trigger Rules
+
+Par défaut, une tâche s'exécute uniquement si toutes ses tâches parentes ont réussi (all_success). Les trigger rules permettent de modifier ce comportement.
+
+Trigger Rule
+
+	
+
+Déclenchement
+
+	
+
+Cas d'usage
+
+
+
+
+all_success
+
+	
+
+Toutes les tâches parentes ont réussi (défaut)
+
+	
+
+Cas standard
+
+
+
+
+one_failed
+
+	
+
+Au moins une tâche parente a échoué
+
+	
+
+Notification d'erreur
+
+
+
+
+none_failed
+
+	
+
+Aucune tâche parente n'a échoué (skipped OK)
+
+	
+
+Après branchement
+
+
+
+
+all_done
+
+	
+
+Toutes les tâches parentes sont terminées
+
+	
+
+Nettoyage final
+
+
+
+
+always
+
+	
+
+Toujours, peu importe l'état des parentes
+
+	
+
+Logging systématique
+
+Retries et résilience
+Configuration des retries
+from datetime import timedelta
+
+@task(
+    retries=3,
+    retry_delay=timedelta(minutes=5),
+    retry_exponential_backoff=True,
+    max_retry_delay=timedelta(hours=1),
+    execution_timeout=timedelta(minutes=30)
+)
+def ingest_api():
+    # Sera réessayée après 5min, 10min, 20min
+    ...
+Typologies d'erreurs
+
+Erreurs transitoires (à réessayer) :
+
+Timeout réseau
+Erreur 5xx de l'API
+Indisponibilité temporaire de Kafka
+
+Erreurs définitives (ne pas réessayer) :
+
+Erreur 4xx (bug dans le code)
+Secret invalide ou révoqué
+Schéma de données incompatible
+Planification : schedule, catchup et intervalle de données
+schedule
+
+Expression cron ou timedelta. Ex : "0 2 * * *" déclenche à 2h du matin chaque jour.
+
+catchup
+
+Si True, Airflow crée un DAG run pour chaque intervalle manqué depuis start_date. Mettre False par défaut, activer pour le backfill délibéré.
+
+Intervalle de données
+
+Distinction importante : un DAG planifié pour 2024-11-23 traite les données du jour précédent (data_interval_start à data_interval_end).
+
+Kafka dans un DAG Airflow
+Architecture type
+01
+Tâche d'ingestion
+
+Instancie le connecteur, extrait les données, publie dans le topic Kafka
+
+02
+Tâche de consommation
+
+Lit les messages du topic, transforme et charge dans le stockage cible
+
+03
+Tâche de validation
+
+Vérifie le nombre de messages traités, compare avec la source
+
+Attention à l'idempotence
+
+Un DAG peut être réexécuté (clear, backfill, retry). Si le producer publie à chaque exécution sans vérification, les données seront dupliquées dans Kafka.
+
+Solution : inclure l'event_id comme clé Kafka. Le consumer doit dédupliquer par cet identifiant avant écriture.
+
+Idempotence et reprise dans Airflow
+Clear
+
+Réinitialise l'état d'une ou plusieurs task instances pour les réexécuter. Utile pour relancer après correction d'un bug.
+
+Backfill
+
+Exécute le DAG sur une plage de dates passées. Nécessite que les tâches soient idempotentes pour éviter les doublons.
+
+Reprise sans duplication
+
+Concevoir chaque tâche pour que son résultat soit identique qu'elle soit exécutée une ou plusieurs fois sur les mêmes données d'entrée.
+
+Bilan — Séance 5
+Manuel
+
+Lancer le script à la main
+
+Orchestré
+
+DAG Airflow, retries et idempotence
+
+Planifié
+
+Cron récurrent, pas de dépendances
+
+Ouverture sur la séance 6 : « Un DAG qui tourne sans erreur est rassurant. Mais comment savoir qu'il produit les bonnes données, en temps et en heure, sans avoir à le surveiller manuellement ? »
+
+SÉANCE 6 · 18 DÉCEMBRE
+Monitoring, alerting et logging centralisé
+
+Un pipeline non observé est un pipeline non fiable. Cette séance dote votre pipeline d'yeux et d'oreilles : métriques de santé, alertes automatiques et logs traçables.
+
+« Comment savoir qu'un pipeline est sain sans le surveiller à la main ? »
+
+Les 4 métriques de santé d'un pipeline
+Latence
+
+Temps entre la génération d'un événement dans la source et sa disponibilité dans le stockage cible. SLO typique : < 5 minutes pour le batch horaire.
+
+Volume
+
+Nombre de messages/enregistrements ingérés par run. Une baisse soudaine signale un problème côté source ou connecteur.
+
+Fraîcheur
+
+Âge de la donnée la plus récente dans le stockage cible. Critique pour les tableaux de bord temps réel.
+
+Lag Consumer
+
+Messages en attente dans Kafka non encore traités par le consumer. Un lag croissant indique un consumer qui ne suit pas le rythme de production.
+
+Seuils et objectifs de niveau de service
+
+Un seuil d'alerte sans définition métier est arbitraire. Définir ce qui est « anormal » nécessite de répondre à deux questions :
+
+Quelle est la valeur nominale ? Mesurer sur 2-4 semaines sans incident.
+1.
+Quel écart est inacceptable ? En termes d'impact business : un rapport quotidien retardé de 2h est-il critique ?
+2.
+
+Formaliser sous forme de SLO (Service Level Objective) : « 99% des DAG runs se terminent en moins de 10 minutes ».
+
+Exemple de tableau de bord
+
+Métrique
+
+	
+
+SLO
+
+	
+
+Alerte
+
+
+
+
+Durée DAG run
+
+	
+
+< 10 min
+
+	
+
+> 15 min
+
+
+
+
+Volume messages
+
+	
+
+> 1000/h
+
+	
+
+< 500/h
+
+
+
+
+Lag consumer
+
+	
+
+< 5000
+
+	
+
+> 20000
+
+
+
+
+Fraîcheur données
+
+	
+
+< 1h
+
+	
+
+> 2h
+
+Alertes Airflow : email et Slack
+Callbacks de tâche
+def alert_slack(context):
+ """Appelé sur échec d'une tâche"""
+ dag_id = context['dag'].dag_id
+ task_id = context['task'].task_id
+ exec_date = context['execution_date']
+ 
+ message = (
+ f"
+Fatigue d'alerte : n'alerter que ce qui compte
+
+Un système qui envoie trop d'alertes est aussi problématique qu'un système silencieux : les équipes finissent par ignorer toutes les notifications.
+
+Alerter
+
+Échec inattendu d'une tâche critique. Lag consumer dépassant le SLO. Absence de données là où il en est attendu. Durée anormalement longue.
+
+Ne pas alerter
+
+Chaque retry (seulement sur échec définitif). Les tâches non critiques. Les variations dans les plages normales. Les maintenances planifiées.
+
+Logs structurés JSON
+Pourquoi du JSON ?
+
+Les logs en texte libre sont lisibles mais impossibles à analyser programmatiquement. Les logs JSON peuvent être filtrés, agrégés et corrélés automatiquement.
+
+{
+  "timestamp": "2024-11-23T14:30:01Z",
+  "level": "INFO",
+  "logger": "connector.meteo",
+  "correlation_id": "dag-run-20241123-01",
+  "event": "batch_ingested",
+  "records_count": 1247,
+  "source": "api-meteo-nationale",
+  "duration_ms": 2341
+}
+Niveaux de log
+DEBUG
+
+Détails techniques pour le debugging. Désactiver en production.
+
+INFO
+
+Jalons normaux du pipeline : début, fin, volume traité.
+
+WARNING
+
+Situations anormales mais non bloquantes.
+
+ERROR
+
+Erreurs bloquantes nécessitant une action.
+
+Identifiant de corrélation
+
+Comment retrouver le chemin d'un message spécifique à travers l'ensemble du pipeline — de la source au stockage cible ?
+
+Suivi par identifiant de corrélation
+Contexte Airflow
+
+ID visible dans les logs de tâche
+
+Traçabilité de bout en bout
+
+Retrouver le parcours complet
+
+Stockage final
+
+ID enregistré en métadonnées
+
+Propagation via Kafka
+
+ID dans les en-têtes du message
+
+Création du message
+
+correlation_id='evt-20241123-00042'
+
+Générer l'identifiant de corrélation à la création du message (dans to_event()) et le propager dans tous les logs en aval. En cas d'incident, une recherche sur cet identifiant retrace instantanément tout le parcours.
+
+Centralisation des logs
+
+Des logs dispersés dans plusieurs machines sont difficiles à corréler. La centralisation agrège tous les logs dans un point unique requêtable.
+
+01
+Collecte
+
+Agent sur chaque nœud (Fluentd, Vector, Logstash) lit les logs JSON
+
+02
+Transport
+
+Envoi vers un backend centralisé (Elasticsearch, Loki, CloudWatch)
+
+03
+Visualisation
+
+Dashboard (Kibana, Grafana) pour explorer, filtrer et alerter
+
+En cours de projet
+
+Utiliser Loki + Grafana (stack légère, déployable via Docker Compose). Configurer le driver de log Docker pour envoyer automatiquement tous les conteneurs vers Loki.
+
+Critère de réussite du TP : retrouver un message par son correlation_id en moins de 30 secondes depuis l'interface Grafana.
+
+Bilan — Session 2
+Orchestration
+
+DAG avec dépendances, branchements, trigger rules, retries et backoff exponentiel.
+
+Idempotence
+
+Reprise sans duplication : clear, backfill, event_id comme clé de déduplication.
+
+Métriques
+
+Latence, volume, fraîcheur, lag — avec SLO définis et seuils d'alerte.
+
+Logs
+
+JSON structuré, identifiant de corrélation, centralisation pour la traçabilité de bout en bout.
+
+Le pipeline est désormais orchestré (il s'exécute automatiquement) et observable (on sait ce qu'il fait, quand il le fait, et on est alerté si quelque chose va mal).
+
+SESSION 3 · SÉANCES 7–8
+Fiabiliser et soutenir
+
+La dernière étape : garantir la qualité de la donnée dès l'entrée du pipeline, et préparer la soutenance finale.
+
+SÉANCE 7 · 18 JANVIER
+Early Transformation et qualité en amont
+
+Une donnée erronée qui se propage dans le pipeline coûte de plus en plus cher à corriger. Cette séance introduit le principe de shift left : valider et transformer le plus tôt possible.
+
+Le coût de correction d'une erreur de données multiplie par 10 à chaque étape du pipeline où elle n'est pas détectée.
+
+Le coût d'une donnée erronée
+Ingestion
+
+Corriger le connecteur — 30 minutes
+
+Transformation
+
+Retraiter le lot — 2 heures
+
+Entrepôt
+
+Recalculer les agrégats — 1 jour
+
+Tableau
+
+Décision erronée — coût incalculable
+
+Plus la détection est tardive, plus le coût est élevé — en temps de correction, en confiance des utilisateurs, et en risque de décision incorrecte basée sur des données erronées.
+
+Early Transformation : principe et périmètre
+Ce qui doit se faire tôt
+Validation de schéma (types, champs obligatoires)
+Normalisation des formats (dates, unités, encodage)
+Dédoublonnage par identifiant métier
+Rejet des messages invalides vers la dead-letter queue
+Ce qui peut attendre
+Enrichissement par jointure avec d'autres sources
+Agrégations et calculs dérivés
+Application des règles métier complexes
+Transformations dépendant du contexte historique
+
+L'early transformation ne remplace pas la transformation complète — elle établit un contrat de qualité minimal à l'entrée du pipeline.
+
+Validation avec JSON Schema
+Définir un schéma
+{
+  "$schema": "http://json-schema.org/draft-07/schema",
+  "type": "object",
+  "required": ["station_id", "temperature",
+               "timestamp"],
+  "properties": {
+    "station_id": {
+      "type": "string",
+      "pattern": "^[0-9]{5}$"
+    },
+    "temperature": {
+      "type": "number",
+      "minimum": -60,
+      "maximum": 60
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
+Valider un message
+import jsonschema
+
+def validate_message(msg: dict,
+ schema: dict) -> bool:
+ try:
+ jsonschema.validate(msg, schema)
+ return True
+ except jsonschema.ValidationError as e:
+ logger.warning(
+ "Validation échouée",
+ extra={
+ "error": str(e.message),
+ "field": str(e.path),
+ "correlation_id": 
+ msg.get("event_id")
+ })
+ return False
+Validation avec pandera
+Schéma pandera
+import pandera as pa
+
+schema = pa.DataFrameSchema({
+    "station_id": pa.Column(
+        str,
+        pa.Check.str_matches(r'^[0-9]{5}$')),
+    "temperature": pa.Column(
+        float,
+        [pa.Check.ge(-60), pa.Check.le(60)]),
+    "timestamp": pa.Column(
+        pa.DateTime,
+        nullable=False),
+    "humidity": pa.Column(
+        float,
+        pa.Check.in_range(0, 100),
+        nullable=True)
+})
+Application et rapport
+try:
+    df_validated = schema.validate(df)
+except pa.errors.SchemaErrors as e:
+    # e.failure_cases contient les lignes
+    # invalides avec le motif d'échec
+    invalid_rows = e.failure_cases
+    
+    # Séparer les lignes valides/invalides
+    valid_df = df[~df.index.isin(
+        invalid_rows['index'])]
+    invalid_df = df[df.index.isin(
+        invalid_rows['index'])]
+
+pandera génère des rapports lisibles, utiles pour la revue de qualité des données.
+
+Normalisation et dédoublonnage
+Normalisation des formats
+
+Dates → ISO 8601 UTC. Températures → Celsius. Chaînes → minuscules, strip des espaces. Coordonnées → decimal degrees. Appliquer systématiquement dans to_event().
+
+Clé de déduplication
+
+Définir une clé métier unique : (station_id, timestamp). Utiliser cette clé comme clé de message Kafka ET comme clé primaire dans le stockage cible.
+
+Stratégies de dédoublonnage
+
+Court terme : fenêtre glissante en mémoire (set d'identifiants des N derniers messages). Long terme : vérification contre la base cible avant insertion (upsert).
+
+Exemple intégrateur : avant et après
+
+Champ
+
+	
+
+Message brut (source)
+
+	
+
+Après early transformation
+
+
+
+
+Horodatage
+
+	
+
+"23/11/2024 14h30"
+
+	
+
+"2024-11-23T14:30:00Z"
+
+
+
+
+Température
+
+	
+
+"12,3°C"
+
+	
+
+12.3 (float)
+
+
+
+
+Station ID
+
+	
+
+"75056 " (espace)
+
+	
+
+"75056" (strippé)
+
+
+
+
+Humidité
+
+	
+
+null
+
+	
+
+null (conservé, nullable)
+
+
+
+
+Pression
+
+	
+
+"1013 hPa"
+
+	
+
+1013.0 (float, unité implicite)
+
+
+
+
+Statut
+
+	
+
+absent
+
+	
+
+"valid" (ajouté)
+
+Dead-Letter Queue
+
+Les messages invalides ne doivent pas être silencieusement ignorés. La dead-letter queue (DLQ) est un topic Kafka dédié qui reçoit ces messages rejetés avec leurs métadonnées d'erreur.
+
+{
+  "original_message": { ... },
+  "rejection_reason": "temperature out of range [-60, 60]",
+  "rejection_timestamp": "2024-11-23T14:30:05Z",
+  "source_topic": "meteo-raw",
+  "source_partition": 2,
+  "source_offset": 10047,
+  "validator_version": "1.2.0",
+  "correlation_id": "evt-20241123-00042"
+}
+Nommage recommandé
+
+Topic principal : meteo-raw
+Dead-letter queue : meteo-raw-dlq
+
+Seuil d'alerte
+
+Configurer une alerte si le volume de messages dans la DLQ dépasse X% du volume total — signal d'un problème côté source.
+
+Quarantaine et rejeu
+Rejeu
+Correction
+Analyse
+Message invalide
+
+La DLQ n'est pas une poubelle — c'est une zone de quarantaine temporaire. Les messages doivent être analysés régulièrement : certains révèlent des changements de schéma côté source qui nécessitent une mise à jour du connecteur.
+
+TP : consumer qui valide et transforme
+Architecture du consumer de validation
+01
+Consommer depuis le topic brut
+
+meteo-raw → déserialiser JSON
+
+02
+Valider
+
+JSON Schema ou pandera → séparer valides/invalides
+
+03
+Transformer
+
+Normaliser formats, dédoublonner
+
+04
+Router
+
+Valides → meteo-validated, Invalides → meteo-raw-dlq
+
+Critères de réussite
+Messages valides dans le topic de sortie
+Messages invalides dans la DLQ avec métadonnées
+Taux de validation logué (INFO level)
+Consumer idempotent (peut être rejoué)
+Alerte si taux d'échec > 5%
+Projet : transformation précoce et quarantaine
+
+Intégrer la couche de validation dans votre pipeline de projet :
+
+1
+Définir le contrat de qualité
+
+Pour chaque source, documenter le schéma attendu (types, contraintes, champs obligatoires). Choisir JSON Schema ou pandera selon la nature de la source.
+
+2
+Créer la DLQ
+
+Un topic <source>-dlq par connecteur. Configurer une alerte sur le volume de la DLQ dans votre DAG de monitoring.
+
+3
+Intégrer dans le DAG
+
+Ajouter une tâche de validation après l'ingestion dans votre DAG Airflow. La validation doit être idempotente et logguer son correlation_id.
+
+Préparer la soutenance : relier les briques aux compétences
+
+Brique du pipeline
+
+	
+
+Compétence démontrée
+
+	
+
+Critère d'évaluation
+
+
+
+
+Choix du pattern d'ingestion
+
+	
+
+Analyser une source selon V3
+
+	
+
+Justification documentée
+
+
+
+
+Topic Kafka partitionné
+
+	
+
+Modéliser un journal distribué
+
+	
+
+Clé et partitions justifiées
+
+
+
+
+Connecteur REST/SQL
+
+	
+
+Concevoir un connecteur réutilisable
+
+	
+
+5 propriétés respectées
+
+
+
+
+DAG Airflow
+
+	
+
+Orchestrer avec résilience
+
+	
+
+Retries, idempotence, alertes
+
+
+
+
+Monitoring et logs
+
+	
+
+Rendre le pipeline observable
+
+	
+
+SLO définis, corrélation
+
+
+
+
+Validation et DLQ
+
+	
+
+Garantir la qualité en amont
+
+	
+
+Schéma, normalisation, rejeu
+
+Bilan final du module
+Synthèse : les 8 compétences clés
+S1
+
+Caractériser une source (V3) et choisir un pattern d'ingestion
+
+S2
+
+Implémenter un producer et un consumer Kafka en Python
+
+S3
+
+Concevoir un connecteur REST réutilisable (5 propriétés)
+
+S4
+
+Extraire depuis SQL (watermark)

@@ -1,0 +1,158 @@
+/* =====================================================================
+   theme.css — l'habillage « pâte à modeler » de tout le site (19/12).
+   Chargé EN DERNIER dans chaque page (après style.css et les <style> internes) :
+   il ne change pas la structure, seulement l'apparence des classes communes.
+   Recette : fond crème, encre violet foncé, bordure épaisse + ombre décalée pleine, coins très ronds,
+   titres en Fredoka (ronde, grasse), texte en Nunito. Pastels pour les fonds, couleurs vives pour les accents.
+   ===================================================================== */
+@import url("https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap");
+
+:root{
+  --encre:#2a2140;            /* le « noir » du site : bordures, ombres, titres */
+  --creme:#fff8ee;            /* fond général */
+  --bande:#fff1c7;            /* bandeau jaune pâle (sections alternées) */
+  --p-rose:#ffe1d9; --p-bleu:#dcefff; --p-vert:#dcf7e6; --p-jaune:#fff1c7; --p-violet:#ece6ff; --p-orange:#ffe8d1;
+  --corail:#ff6b4a;           /* l'accent « Nuance » */
+  --txt:#2a2140; --muted:#6b6380; --line:#e9dfcf;
+  --bord:2.5px solid var(--encre);
+  --ombre:6px 6px 0 var(--encre);
+  --ombre-p:4px 4px 0 var(--encre);
+  --titre:"Fredoka","Nunito",system-ui,sans-serif;
+}
+
+body{background:var(--creme) !important;background-image:none !important;color:var(--txt);
+     font-family:"Nunito",system-ui,-apple-system,"Segoe UI",sans-serif !important}
+h1,h2,h3,h4,.brand,.dd-btn,.etape-tete b{font-family:var(--titre)}
+h1{font-size:2.6rem;font-weight:700;letter-spacing:-.01em;line-height:1.1}
+h2{font-size:1.65rem;font-weight:700}
+h2 .num{border:var(--bord);box-shadow:3px 3px 0 var(--encre);border-radius:12px;width:38px;height:38px;font-size:1.05rem}
+code{background:#fff;border:1.5px solid var(--encre);border-radius:7px;color:var(--encre)}
+
+/* ---------- Navbar ---------- */
+.nav{background:rgba(255,248,238,.94) !important;border-bottom:var(--bord)}
+.brand span{background:none;-webkit-background-clip:initial;background-clip:initial;color:var(--encre)}
+.dd-btn{border:var(--bord);box-shadow:var(--ombre-p);border-radius:14px;font-weight:600;background:#fff}
+.dd-btn:hover{color:var(--encre);border-color:var(--encre);transform:translate(-1px,-1px);box-shadow:5px 5px 0 var(--encre)}
+.dd-menu{border:var(--bord);box-shadow:var(--ombre);border-radius:20px}
+.dd-menu a.actif{background:var(--p-violet);color:var(--encre)}
+.dd-menu a i{border:1.5px solid var(--encre)}
+
+/* ---------- Cartes et boîtes : bordure épaisse + ombre décalée ---------- */
+.carte,.etape,.modale-boite,.bloc,.noeud,.ext,.thread,.carte-fichier{border:var(--bord) !important;box-shadow:var(--ombre) !important}
+.carte{border-radius:22px;background:#fff;padding:18px 20px}
+.carte h3{font-family:var(--titre);font-size:1.2rem}
+.etape{border-radius:24px}
+.etape.afaire{border-style:dashed !important}
+.etape-emoji{border:var(--bord);box-shadow:3px 3px 0 var(--encre)}
+.etape-num{border:2px solid var(--encre)}
+.bloc{border-radius:16px}
+.noeud{border-radius:16px}
+.modale{background:rgba(42,33,64,.45)}
+.modale-boite{border-radius:26px;border-top:var(--bord) !important}
+.alerte{border:var(--bord);border-left:10px solid var(--c);box-shadow:var(--ombre-p);border-radius:18px;background:color-mix(in srgb,var(--c) 10%,#fff)}
+.lien{background:var(--encre);width:4px}
+.lien::after{border-top-color:var(--encre)}
+
+/* Tableaux : une carte à part entière */
+table{border:var(--bord);border-radius:18px;border-collapse:separate;border-spacing:0;overflow:hidden;box-shadow:var(--ombre-p)}
+th{background:var(--p-jaune);color:var(--encre);font-family:var(--titre);font-weight:600;letter-spacing:.02em;border-bottom:2px solid var(--encre)}
+td{border-bottom:1.5px dashed var(--line)}
+tr:last-child td{border-bottom:0}
+
+/* Code : on garde le fond sombre, mais encadré comme le reste */
+.json,pre.hljs{border:var(--bord);box-shadow:var(--ombre-p);border-radius:16px !important}
+
+/* Badges, pastilles, boutons */
+.badge,.pastille,.tag,.statut{border:1.5px solid var(--encre)}
+.btn-detail,.lien-btn,.voir,.barre-replier button{border:2px solid var(--encre) !important;box-shadow:3px 3px 0 var(--encre);border-radius:12px !important;transition:transform .12s,box-shadow .12s}
+.btn-detail:hover,.lien-btn:hover,.voir:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--encre)}
+.bandeau-orange{border:var(--bord);box-shadow:var(--ombre-p);border-radius:18px}
+tr.ligne-cle{box-shadow:inset 6px 0 0 var(--orange)}
+
+/* =====================================================================
+   Composants des nouvelles pages (M2, M3…) — à réutiliser
+   ===================================================================== */
+.hero{padding:10px 0 6px}
+.hero .surtitre{display:inline-block;font-family:var(--titre);font-weight:600;border:var(--bord);box-shadow:3px 3px 0 var(--encre);border-radius:999px;padding:3px 14px;background:var(--c,var(--p-violet));margin-bottom:14px}
+.hero h1{font-size:3rem;margin:0 0 10px}
+.hero p{font-size:1.15rem;max-width:760px;color:#3d3555}
+
+/* Bandeaux pleine largeur (sections alternées crème / jaune) */
+.section{margin:46px 0;padding:38px 0;background:var(--fond,transparent);box-shadow:0 0 0 100vmax var(--fond,transparent);clip-path:inset(0 -100vmax)}
+.section.jaune{--fond:var(--bande)}
+.section.bleue{--fond:#e9f5ff}
+.section > h2:first-child{margin-top:0}
+.section h2{font-size:2rem}
+
+/* Carte « clay » colorée : fond pastel, pastille titre */
+.clay{border:var(--bord);box-shadow:var(--ombre);border-radius:26px;padding:20px 22px;background:var(--fond,#fff)}
+.clay.rose{--fond:var(--p-rose)} .clay.bleu{--fond:var(--p-bleu)} .clay.vert{--fond:var(--p-vert)}
+.clay.jaune{--fond:var(--p-jaune)} .clay.violet{--fond:var(--p-violet)} .clay.orange{--fond:var(--p-orange)}
+.clay h3{font-family:var(--titre);font-size:1.35rem;margin:6px 0 6px;display:flex;align-items:center;gap:10px}
+.clay p{margin:6px 0}
+.etiquette-clay{display:inline-block;font-family:var(--titre);font-weight:600;font-size:.9rem;background:#fff;border:2px solid var(--encre);border-radius:999px;padding:2px 12px}
+.coche,.croix{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;border:2px solid var(--encre);color:#fff;font-weight:800;flex:0 0 auto}
+.coche{background:#2fbf71} .croix{background:var(--corail)}
+.nuance{border-top:2px dashed var(--encre);margin-top:14px;padding-top:12px}
+.nuance b:first-child{color:var(--corail)}
+.gros-chiffre{font-family:var(--titre);font-weight:700;font-size:2.6rem;line-height:1;color:var(--encre)}
+
+/* Comparaison à barres (deux colonnes) */
+.compare{display:grid;grid-template-columns:200px 1fr 1fr;gap:14px 18px;align-items:center}
+.compare .lbl{font-family:var(--titre);font-weight:600}
+.compare .cell{border:2px solid var(--encre);border-radius:18px;padding:10px 16px;background:var(--fond,#fff)}
+.compare .cell.rose{--fond:var(--p-rose)} .compare .cell.bleu{--fond:var(--p-bleu)} .compare .cell.vert{--fond:var(--p-vert)}
+.jauge{height:16px;border:2px solid var(--encre);border-radius:99px;background:#fff;overflow:hidden;margin-top:6px}
+.jauge i{display:block;height:100%;background:var(--c,var(--corail));border-right:2px solid var(--encre)}
+@media (max-width:780px){.compare{grid-template-columns:1fr}}
+
+/* Rangée de cases = des messages (offsets) */
+.cases{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.case{min-width:58px;height:42px;padding:0 8px;border:2px solid var(--encre);border-radius:11px;display:grid;place-items:center;
+      font:700 .82rem/1 ui-monospace,monospace;background:#fff;position:relative}
+.case.lu{background:#c8f0d8} .case.ecrit{background:#cfe6ff} .case.perdu{background:#fff;border-style:dashed;color:var(--corail)}
+.case.crash{background:var(--corail);color:#fff} .case.doublon{background:#ffe08a}
+.case.pale{opacity:.35}
+.marqueur{font-family:var(--titre);font-weight:600;font-size:.82rem;border:2px solid var(--encre);border-radius:999px;padding:2px 10px;background:#fff;white-space:nowrap}
+.marqueur.commit{background:var(--p-violet)} .marqueur.fin{background:var(--p-jaune)}
+.legende-cases{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:.9rem;color:var(--muted)}
+.legende-cases span{display:inline-flex;align-items:center;gap:6px}
+.legende-cases i{width:16px;height:16px;border:2px solid var(--encre);border-radius:5px;display:inline-block}
+
+/* Petite frise d'étapes horizontale */
+.frise{display:flex;flex-wrap:wrap;gap:0;align-items:stretch}
+.frise .pas{flex:1 1 160px;border:var(--bord);box-shadow:var(--ombre-p);border-radius:20px;padding:14px 16px;background:var(--fond,#fff);position:relative}
+.frise .fl{align-self:center;font-size:1.6rem;font-weight:800;padding:0 8px;color:var(--encre)}
+.frise .pas .n{font-family:var(--titre);font-weight:700;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.frise .pas b{display:block;font-family:var(--titre);font-size:1.1rem;margin:2px 0}
+
+/* Terminal (sortie réelle) */
+.terminal{border:var(--bord);box-shadow:var(--ombre-p);border-radius:16px;background:#1e1a2e;color:#e8e3f5;font:13px/1.55 ui-monospace,monospace;
+          padding:14px 16px;white-space:pre;overflow:auto;margin:12px 0}
+.terminal .v{color:#7ee2a8} .terminal .r{color:#ff9b85} .terminal .j{color:#ffd166} .terminal .c{color:#8f88a8}
+.terminal-titre{display:inline-block;font-family:var(--titre);font-weight:600;font-size:.85rem;background:#fff;border:2px solid var(--encre);border-bottom:0;
+          border-radius:12px 12px 0 0;padding:2px 12px;margin:14px 0 -12px 14px;position:relative}
+
+/* Kafka UI recopié (tableau de groupe) */
+.kui{border:var(--bord);box-shadow:var(--ombre);border-radius:22px;background:#fff;padding:16px 18px}
+.kui-stats{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.kui-stats div{border:2px solid var(--encre);border-radius:14px;padding:6px 14px;background:var(--p-jaune);min-width:110px}
+.kui-stats small{display:block;color:var(--muted);font-size:.78rem}
+.kui-stats b{font-family:var(--titre);font-size:1.25rem}
+.etat-g{display:inline-block;border:2px solid var(--encre);border-radius:99px;padding:0 10px;font-family:var(--titre);font-weight:600;font-size:.85rem}
+.etat-g.stable{background:#c8f0d8} .etat-g.empty{background:#eee}
+.kui table{box-shadow:none}
+td.lag-haut{background:var(--p-rose);font-weight:800}
+td.lag-zero{background:var(--p-vert)}
+.cid{font:600 .8rem ui-monospace,monospace;border:1.5px solid var(--encre);border-radius:8px;padding:1px 7px}
+.cid.a{background:#ffd9c7} .cid.b{background:#cfe6ff} .cid.c{background:#d9f5c6}
+
+/* Schéma du trajet d'un message (boîtes + flèches) */
+.trajet{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.trajet .boite{border:var(--bord);box-shadow:var(--ombre-p);border-radius:18px;padding:12px 16px;background:var(--fond,#fff);text-align:center;min-width:150px}
+.trajet .boite small{display:block;color:var(--muted)}
+.trajet .boite b{font-family:var(--titre);font-size:1.15rem}
+.trajet .vers{font-weight:800;font-size:.85rem;text-align:center;padding:0 4px}
+.trajet .vers::after{content:"";display:block;width:56px;height:4px;background:var(--encre);border-radius:4px;margin:4px auto 0}
+
+.page{max-width:1120px}

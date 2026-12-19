@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Listeners Kafka</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+<style>
+  .scen { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .scen button { text-align: left; }
+  .scen .card h3 { font-size: .95rem; }
+  .predict { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .hidden-res { padding: 26px; text-align: center; border: 2.5px dashed #c9bfa8; border-radius: 18px; background: #fffdf8; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="index.html">← Accueil QCM & jeux</a>
+  <header class="top">
+    <h1>Listeners</h1>
+    <p>Un client Kafka se connecte <b>deux fois</b> : d'abord à l'adresse de <b>bootstrap</b> (pour demander « où sont les leaders ? »),
+       puis à l'adresse que le broker lui <b>annonce</b> (<code>ADVERTISED_LISTENERS</code>). Chaque connexion peut casser.
+       Règle les paramètres, ou prends un scénario et prédis l'étape qui casse.</p>
+  </header>
+
+  <div class="panel">
+    <h3>🎬 Scénarios <span class="muted" style="font-weight:400;font-size:.85rem">(le résultat est caché : prédis d'abord)</span></h3>
+    <div class="scen" id="scen"></div>
+  </div>
+
+  <div class="cols">
+    <div class="panel">
+      <h3>⚙️ Configuration</h3>
+      <div class="row">
+        <label class="field">Où tourne le client ?
+          <select id="lieu"><option value="wsl">script Python dans WSL</option><option value="docker">conteneur Airflow (même réseau Docker)</option></select></label>
+        <label class="field">bootstrap.servers
+          <select id="boot"><option>localhost:9092</option><option>localhost:19092</option><option>kafka:9092</option><option>kafka:29092</option></select></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label class="field">Listeners du broker
+          <select id="mode"><option value="un">un seul (compose du cours)</option><option value="deux">deux : PLAINTEXT 29092 + OUTSIDE 9092 (TP1)</option></select></label>
+        <label class="field" id="advUnF">Adresse annoncée
+          <select id="advUn"><option>localhost:9092</option><option>kafka:9092</option><option>b9:9092</option></select></label>
+        <label class="field" id="advExtF">Adresse annoncée OUTSIDE
+          <select id="advExt"><option>localhost:9092</option><option>localhost:19092</option></select></label>
+        <label class="field">Port publié (ports:)
+          <select id="pub"><option value="9092">127.0.0.1:9092:9092</option><option value="19092">127.0.0.1:19092:9092</option></select></label>
+      </div>
+      <pre id="yaml"></pre>
+    </div>
+    <div class="panel">
+      <h3>🔌 Ce qui se passe</h3>
+      <div id="res"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>🎯 Défis : prédis juste chaque scénario</h3>
+    <div id="defis"></div>
+  </div>
+
+  <div class="why">
+    <b>À retenir.</b> Le bootstrap ne sert qu'à obtenir les métadonnées ; ensuite le client utilise <b>l'adresse annoncée</b>
+    par le listener sur lequel il est arrivé. Le nom <code>kafka</code> n'existe que dans le réseau Docker ; <code>localhost</code>
+    dans un conteneur, c'est ce conteneur lui-même. D'où deux listeners : <code>kafka:29092</code> pour les clients dans Docker,
+    <code>localhost:9092</code> pour ceux de WSL. Et si tu changes le port publié, change aussi l'adresse annoncée.
+  </div>
+</div>
+
+<script src="commun.js"></script>
+<script>
+const SCENARIOS = [
+  { id: "7b", titre: "Labo 7b", sub: "Le broker annonce b9:9092", cfg: { lieu: "wsl", boot: "localhost:9092", mode: "un", advUn: "b9:9092", pub: "9092" } },
+  { id: "s4", titre: "Question de la section 4", sub: "Script dans WSL, broker qui annonce kafka:9092", cfg: { lieu: "wsl", boot: "localhost:9092", mode: "un", advUn: "kafka:9092", pub: "9092" } },
+  { id: "cours", titre: "Compose du cours", sub: "Script dans WSL, un listener localhost:9092", cfg: { lieu: "wsl", boot: "localhost:9092", mode: "un", advUn: "localhost:9092", pub: "9092" } },
+  { id: "airflow1", titre: "Airflow + compose du cours", sub: "Airflow en conteneur, bootstrap kafka:9092, annonce localhost:9092", cfg: { lieu: "docker", boot: "kafka:9092", mode: "un", advUn: "localhost:9092", pub: "9092" } },
+  { id: "tp1a", titre: "TP1 : Airflow", sub: "Deux listeners, Airflow utilise kafka:29092", cfg: { lieu: "docker", boot: "kafka:29092", mode: "deux", advExt: "localhost:9092", pub: "9092" } },
+  { id: "tp1w", titre: "TP1 : script WSL", sub: "Deux listeners, script sur localhost:9092", cfg: { lieu: "wsl", boot: "localhost:9092", mode: "deux", advExt: "localhost:9092", pub: "9092" } },
+  { id: "19092", titre: "Port changé, adresse oubliée", sub: "Publié en 19092, annonce toujours localhost:9092", cfg: { lieu: "wsl", boot: "localhost:19092", mode: "un", advUn: "localhost:9092", pub: "19092" } },
+  { id: "airflowLocal", titre: "Airflow vise localhost", sub: "Deux listeners, mais Airflow utilise localhost:9092", cfg: { lieu: "docker", boot: "localhost:9092", mode: "deux", advExt: "localhost:9092", pub: "9092" } },
+];
+const defis = creerDefis("kj.listeners", SCENARIOS.map(s => ({ id: s.id, texte: `**${s.titre}** : ${s.sub}` })), $("defis"));
+
+let cache = null;   // scénario dont le résultat est caché en attendant la prédiction
+
+function cfg() {
+  return { lieu: $("lieu").value, boot: $("boot").value, mode: $("mode").value, advUn: $("advUn").value, advExt: $("advExt").value, pub: $("pub").value };
+}
+function listeners(c) {
+  return c.mode === "un"
+    ? [{ nom: "PLAINTEXT", port: 9092, adv: c.advUn }]
+    : [{ nom: "PLAINTEXT (interne)", port: 29092, adv: "kafka:29092" }, { nom: "OUTSIDE", port: 9092, adv: c.advExt }];
+}
+
+// Essaie de joindre host:port depuis l'endroit où tourne le client. Renvoie { ok, listener, detail, err }
+function joindre(addr, c) {
+  const [host, portS] = addr.split(":"), port = Number(portS);
+  const ls = listeners(c);
+  if (c.lieu === "wsl") {
+    if (host !== "localhost") return { ok: false, detail: host === "kafka"
+        ? "WSL demande au DNS « qui est kafka ? ». Personne ne sait : ce nom n'existe que dans le réseau Docker du compose."
+        : `Le nom « ${host} » n'existe nulle part.`,
+      err: `Failed to resolve '${addr}': Name or service not known` };
+    if (String(port) !== c.pub) return { ok: false, detail: `localhost = WSL. Rien n'écoute sur le port ${port} de WSL : Docker publie le port ${c.pub}.`,
+      err: `Connect to ipv4#127.0.0.1:${port} failed: Connection refused` };
+    const l = ls.find(x => x.port === 9092);
+    return { ok: true, listener: l, detail: `localhost:${port} (WSL) → Docker transfère vers le port 9092 du conteneur → listener ${l.nom}.` };
+  }
+  // client dans un conteneur
+  if (host === "localhost") return { ok: false, detail: "Dans un conteneur, localhost = ce conteneur lui-même (Airflow). Kafka n'y tourne pas.",
+    err: `Connect to ipv4#127.0.0.1:${port} failed: Connection refused` };
+  if (host !== "kafka") return { ok: false, detail: `Le DNS de Docker ne connaît pas « ${host} » (il connaît les noms des services : kafka, airflow…).`,
+    err: `Failed to resolve '${addr}': Name or service not known` };
+  const l = ls.find(x => x.port === port);
+  if (!l) return { ok: false, detail: `Le DNS de Docker donne bien l'IP du conteneur kafka, mais aucun listener n'écoute sur son port ${port}.`,
+    err: `Connect to ipv4#172.18.0.2:${port} failed: Connection refused` };
+  return { ok: true, listener: l, detail: `Le DNS de Docker résout kafka → 172.18.0.2 ; connexion directe au port ${port} (le port publié ne compte pas ici) → listener ${l.nom}.` };
+}
+
+function simuler(c) {
+  const e = [];
+  const a = joindre(c.boot, c);
+  e.push({ t: `Connexion de bootstrap à <code>${c.boot}</code>`, ok: a.ok, d: a.detail, err: a.err });
+  if (!a.ok) return { etapes: e, casse: 1 };
+  e.push({ t: "Le broker répond aux métadonnées", ok: true, d: `« Le leader de velib-0 est le nœud 1, joignable à <code>${a.listener.adv}</code> » (l'adresse annoncée du listener ${a.listener.nom}, celui sur lequel tu es arrivé).` });
+  const b = joindre(a.listener.adv, c);
+  e.push({ t: `Connexion à l'adresse annoncée <code>${a.listener.adv}</code>`, ok: b.ok, d: b.detail, err: b.err });
+  if (!b.ok) return { etapes: e, casse: 3 };
+  e.push({ t: "Envoi du message au leader", ok: true, d: "Le message est écrit, le callback de livraison reçoit partition et offset. ✔" });
+  return { etapes: e, casse: 0 };
+}
+
+function yaml(c) {
+  if (c.mode === "un") return `ports:
+  - "127.0.0.1:${c.pub}:9092"
+environment:
+  KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+  KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://${c.advUn}`;
+  return `ports:
+  - "127.0.0.1:${c.pub}:9092"
+environment:
+  # comme tp1/docker-compose.yml
+  KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,OUTSIDE://0.0.0.0:9092
+  KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,OUTSIDE://${c.advExt}
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,OUTSIDE:PLAINTEXT
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT`;
+}
+
+function rendre() {
+  const c = cfg();
+  $("advUnF").style.display = c.mode === "un" ? "" : "none";
+  $("advExtF").style.display = c.mode === "deux" ? "" : "none";
+  $("yaml").textContent = "# extrait du docker-compose.yml, service kafka\n" + yaml(c);
+  const r = simuler(c);
+
+  if (cache) {
+    $("res").innerHTML = `<div class="hidden-res"><b>Scénario « ${esc(cache.titre)} »</b><br>Où ça casse ?
+      <div class="predict" style="justify-content:center">
+        <button class="btn" data-p="1">À l'étape 1 (bootstrap)</button>
+        <button class="btn" data-p="3">À l'étape 3 (adresse annoncée)</button>
+        <button class="btn" data-p="0">Nulle part, ça marche</button></div></div>`;
+    $("res").querySelectorAll("[data-p]").forEach(b => b.onclick = () => {
+      const juste = Number(b.dataset.p) === r.casse, sc = cache;
+      cache = null;
+      if (juste) defis.reussir(sc.id);
+      rendre();
+      $("res").insertAdjacentHTML("afterbegin", `<div class="verdict-box ${juste ? "ok" : "ko"}" style="margin-bottom:12px"><b>${juste ? "✔ Bien prédit !" : "✘ Raté."}</b> ${r.casse ? `Ça casse à l'étape ${r.casse}.` : "Tout fonctionne."}</div>`);
+    });
+    return;
+  }
+
+  $("res").innerHTML = `<div class="steps">${r.etapes.map((e, i) => `
+      <div class="step ${e.ok ? "ok" : "ko"}"><div class="n">${i + 1}</div>
+        <div><b>${e.t}</b><div style="font-size:.9rem">${e.d}</div>${e.err ? `<div class="err">${esc(e.err)}</div>` : ""}</div></div>`).join("")}
+    ${r.etapes.length < 4 ? [...Array(4 - r.etapes.length).keys()].map(k => `<div class="step skip"><div class="n">${r.etapes.length + k + 1}</div><div>jamais atteinte</div></div>`).join("") : ""}
+    </div>
+    <p class="muted" style="font-size:.85rem;margin:10px 0 0">${r.casse === 3
+      ? "Piège : la première connexion a marché, donc « Kafka répond ». C'est la reconnexion à l'adresse annoncée qui casse, en boucle dans les logs."
+      : r.casse === 1 ? "Le client ne joint même pas le broker : il ne reçoit jamais d'adresse annoncée."
+      : "Les deux connexions aboutissent au même broker, par le bon chemin."}</p>`;
+}
+
+$("scen").innerHTML = SCENARIOS.map(s => `<button class="card" style="--accent:var(--topic)" data-s="${s.id}"><h3>${esc(s.titre)}</h3><div class="sub">${esc(s.sub)}</div></button>`).join("");
+$("scen").querySelectorAll("[data-s]").forEach(b => b.onclick = () => {
+  const sc = SCENARIOS.find(s => s.id === b.dataset.s);
+  Object.entries(sc.cfg).forEach(([k, v]) => $(k).value = v);
+  cache = sc; rendre();
+  $("res").scrollIntoView({ behavior: "smooth", block: "center" });
+});
+["lieu", "boot", "mode", "advUn", "advExt", "pub"].forEach(id => $(id).onchange = () => { cache = null; rendre(); });
+rendre();
+</script>
+</body>
+</html>

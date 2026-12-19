@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choisir son pattern d'ingestion</title>
+<style>
+  :root {
+    --bg: #0f1420; --card: #1b2438; --line: #2a3550;
+    --text: #e6eaf2; --muted: #94a0b8;
+    --pull: #2ed39a; --push: #ff9f43; --kafka: #6c8cff; --warn: #ffd166;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); line-height: 1.6;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Ubuntu, sans-serif;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.8rem; margin: 0 0 4px; }
+  h2 { font-size: 1.3rem; margin: 0; }
+  h3 { font-size: 1rem; margin: 18px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; margin: 20px 0; }
+  .card.pull  { border-left: 5px solid var(--pull); }
+  .card.push  { border-left: 5px solid var(--push); }
+  .card.kafka { border-left: 5px solid var(--kafka); }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; }
+  .badge { font-weight: 700; font-size: .85rem; padding: 3px 12px; border-radius: 999px; color: #0f1420; }
+  .b-pull { background: var(--pull); } .b-push { background: var(--push); } .b-kafka { background: var(--kafka); }
+
+  /* Arbre de décision */
+  .tree { display: grid; gap: 10px; }
+  .q { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center;
+       background: #141b2c; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .q .ans { font-weight: 700; white-space: nowrap; }
+  .arrow-down { text-align: center; color: var(--muted); font-size: .9rem; }
+
+  /* Raisonnement */
+  ol.steps { margin: 0; padding-left: 20px; }
+  ol.steps li { margin: 4px 0; }
+  .yes { color: var(--pull); font-weight: 700; } .no { color: #ff5d73; font-weight: 700; }
+
+  /* Schéma : sources → pattern → consommateurs */
+  .flow { display: grid; grid-template-columns: 1fr 24px 1fr 24px 1fr; align-items: center; gap: 6px; margin-top: 8px; }
+  .col { display: grid; gap: 8px; }
+  .col-title { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; text-align: center; }
+  .box { background: #0b1020; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: .9rem; text-align: center; }
+  .box small { display: block; color: var(--muted); font-size: .78rem; }
+  .box.center { border-width: 2px; font-weight: 700; }
+  .pull .box.center { border-color: var(--pull); } .push .box.center { border-color: var(--push); } .kafka .box.center { border-color: var(--kafka); }
+  .arr { text-align: center; color: var(--muted); font-size: 1.2rem; }
+  @media (max-width: 640px) {
+    .flow { grid-template-columns: 1fr; }
+    .arr { transform: rotate(90deg); }
+  }
+
+  .justif { margin-top: 14px; padding: 12px 14px; background: #141b2c; border-radius: 10px; }
+  .note { margin-top: 12px; padding: 12px 14px; border: 1px dashed var(--warn); border-radius: 10px; color: #ffe6a6; font-size: .92rem; }
+
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .tbl-wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pull, Push ou Événementiel ?</h1>
+  <p class="sub">Activité de conception : 3 cas réels, un pattern par cas, justifié par l'arbre de décision du cours.</p>
+
+  <!-- Arbre de décision -->
+  <section class="card">
+    <h2>L'arbre de décision (du cours)</h2>
+    <p style="color:var(--muted);margin:6px 0 14px">Trois questions : la latence exigée, le nombre de consommateurs, la capacité d'émission de la source.</p>
+    <div class="tree">
+      <div class="q"><span>1. La latence de <b>quelques minutes</b> (ou plus) est acceptable ?</span><span class="ans" style="color:var(--pull)">Oui → Pull (Batch)</span></div>
+      <div class="arrow-down">non ↓</div>
+      <div class="q"><span>2. Temps réel avec <b>un seul récepteur</b> (et la source sait appeler une URL) ?</span><span class="ans" style="color:var(--push)">Oui → Push (Webhook)</span></div>
+      <div class="arrow-down">non ↓</div>
+      <div class="q"><span>3. Temps réel avec <b>plusieurs consommateurs</b> et/ou <b>gros volume</b> ?</span><span class="ans" style="color:var(--kafka)">Oui → Événementiel (Kafka)</span></div>
+    </div>
+    <p style="margin:14px 0 0;font-size:.92rem"><b>Règle pratique :</b> commencer par le plus simple (Pull). Ne passer à Kafka que si la faible latence <i>et</i> la multi-consommation l'exigent vraiment.</p>
+  </section>
+
+  <!-- Cas A -->
+  <section class="card kafka">
+    <div class="head"><h2>Cas A — E-commerce</h2><span class="badge b-kafka">Événementiel (Kafka)</span></div>
+    <p><b>Problème :</b> suivre les clics et les paniers abandonnés en temps réel, 100 000 événements/minute.</p>
+    <h3>Raisonnement</h3>
+    <ol class="steps">
+      <li>Latence de quelques minutes acceptable ? <span class="no">Non</span>, il faut du temps réel.</li>
+      <li>Un seul récepteur ? <span class="no">Non</span> : statistiques, détection des paniers abandonnés, recommandations.</li>
+      <li>Multi-consommateurs + gros volume ? <span class="yes">Oui</span> → Kafka.</li>
+    </ol>
+    <h3>Schéma d'architecture</h3>
+    <div class="diagram"><pre class="mermaid">
+flowchart LR
+    A[Visiteurs du site e-commerce] --> B[Collecte des événements]
+    B --> C[Kafka]
+    C --> D[Service Analytics]
+    C --> E[Détection paniers abandonnés]
+    C --> F[Service de recommandations]
+    D --> G[(Base de données)]
+    E --> H[Notifications clients]
+</pre></div>
+    <h3>Composants</h3>
+    <ul>
+      <li><b>Sources</b> : visiteurs du site (clics, ajouts au panier).</li>
+      <li><b>Collecteur</b> : récupère les événements.</li>
+      <li><b>Kafka</b> : centralise et distribue les événements.</li>
+      <li><b>Consommateurs</b> : analytics, paniers abandonnés et recommandations.</li>
+      <li><b>Stockage</b> : base de données pour les statistiques.</li>
+    </ul>
+    <div class="justif"><b>Justification :</b> Kafka absorbe un très gros volume d'événements en temps réel et les distribue à plusieurs consommateurs indépendants, qui lisent chacun à leur rythme.</div>
+  </section>
+
+  <!-- Cas B -->
+  <section class="card pull">
+    <div class="head"><h2>Cas B — Santé publique</h2><span class="badge b-pull">Pull (Batch)</span></div>
+    <p><b>Problème :</b> collecter <b>quotidiennement</b> les données épidémiologiques de 300 hôpitaux via API.</p>
+    <h3>Raisonnement</h3>
+    <ol class="steps">
+      <li>Latence de quelques minutes acceptable ? <span class="yes">Oui</span>, la collecte est quotidienne.</li>
+      <li>On s'arrête là : pas besoin de regarder le temps réel → Pull (Batch).</li>
+    </ol>
+    <h3>Schéma d'architecture</h3>
+    <div class="diagram"><pre class="mermaid">
+flowchart LR
+    A[Hôpital 1 - API] --> D[Collecteur quotidien]
+    B[Hôpital 2 - API] --> D
+    C[Hôpital 300 - API] --> D
+    D --> E[ETL - Nettoyage et transformation]
+    E --> F[(Base de données centrale)]
+    F --> G[Tableau de bord de santé publique]
+</pre></div>
+    <h3>Composants</h3>
+    <ul>
+      <li><b>Sources</b> : les 300 hôpitaux et leurs API.</li>
+      <li><b>Collecteur</b> : interroge les API une fois par jour.</li>
+      <li><b>ETL</b> : nettoie et transforme les données.</li>
+      <li><b>Base de données centrale</b> : stocke les données épidémiologiques.</li>
+      <li><b>Tableau de bord</b> : permet de consulter les indicateurs.</li>
+    </ul>
+    <div class="justif"><b>Justification :</b> le besoin est quotidien, pas instantané. Le Pull est simple, robuste et maîtrisé par le récepteur (c'est lui qui décide quand interroger les API). Kafka ou des webhooks compliqueraient l'architecture pour rien.</div>
+  </section>
+
+  <!-- Cas C -->
+  <section class="card push">
+    <div class="head"><h2>Cas C — Smart City</h2><span class="badge b-push">Push (Webhook)</span></div>
+    <p><b>Problème :</b> flux de capteurs de qualité de l'air dans 50 quartiers, <b>alertes</b> en cas de dépassement de seuils.</p>
+    <h3>Raisonnement</h3>
+    <ol class="steps">
+      <li>Latence de quelques minutes acceptable ? <span class="no">Non</span>, un dépassement doit être signalé vite.</li>
+      <li>Temps réel avec un seul récepteur ? <span class="yes">Oui</span> : l'énoncé ne parle que du service d'alertes → Push (Webhook).</li>
+    </ol>
+    <h3>Schéma d'architecture</h3>
+    <div class="diagram"><pre class="mermaid">
+flowchart LR
+    A[Capteurs quartier 1] --> D[Service d'alertes - endpoint Webhook]
+    B[Capteurs quartier 2] --> D
+    C[Capteurs quartier 50] --> D
+    D --> F[Analyse des seuils]
+    F --> I[Alertes dépassement]
+</pre></div>
+    <h3>Composants</h3>
+    <ul>
+      <li><b>Sources</b> : capteurs de qualité de l'air dans les 50 quartiers.</li>
+      <li><b>Endpoint Webhook</b> : reçoit chaque mesure en HTTP POST dès qu'elle est prise.</li>
+      <li><b>Analyse des seuils</b> : détecte les dépassements.</li>
+      <li><b>Alertes</b> : informe les services concernés.</li>
+    </ul>
+    <h3>Variante si plusieurs consommateurs → Kafka</h3>
+<div class="diagram"><pre class="mermaid">
+flowchart LR
+    A[Capteurs quartier 1] --> D[Collecteur IoT]
+    B[Capteurs quartier 2] --> D
+    C[Capteurs quartier 50] --> D
+    D --> E[Kafka]
+    E --> F[Analyse des seuils]
+    E --> G[Tableau de bord temps réel]
+    E --> H[Stockage historique]
+    F --> I[Alertes dépassement]
+    H --> J[(Base de données)]
+</pre></div>
+    <div class="justif"><b>Justification :</b> chaque capteur envoie sa mesure dès qu'elle est prise vers un seul destinataire. Le webhook est instantané et économique, sans l'infrastructure d'un cluster Kafka.</div>
+    <div class="note"><b>⚠ À dire à l'oral :</b> si on ajoute d'autres consommateurs (tableau de bord temps réel, stockage historique), l'arbre de décision bascule vers <b>Kafka</b>. Le webhook suppose aussi que les capteurs savent appeler une URL publique, et que l'endpoint tient la charge et ne tombe pas (sinon les mesures envoyées pendant la panne sont perdues).</div>
+  </section>
+
+  <!-- Récap -->
+  <section class="card">
+    <h2>Récapitulatif</h2>
+    <div class="tbl-wrap">
+    <table>
+      <tr><th>Critère</th><th>Cas A — E-commerce</th><th>Cas B — Santé</th><th>Cas C — Smart City</th></tr>
+      <tr><td>Besoin</td><td>Temps réel</td><td>Quotidien</td><td>Temps réel</td></tr>
+      <tr><td>Volume</td><td>100k événements/min</td><td>300 hôpitaux, 1×/jour</td><td>50 quartiers</td></tr>
+      <tr><td>Plusieurs consommateurs</td><td>Oui</td><td>Pas nécessaire</td><td>Non (seulement les alertes)</td></tr>
+      <tr><td><b>Pattern</b></td><td><span class="badge b-kafka">Kafka</span></td><td><span class="badge b-pull">Pull</span></td><td><span class="badge b-push">Webhook</span></td></tr>
+    </table>
+    </div>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: 'base',
+    flowchart: { curve: 'step', htmlLabels: true },
+    themeVariables: {
+      background: '#1b2438',
+      primaryColor: '#0b2a55',
+      primaryBorderColor: '#1e4f99',
+      primaryTextColor: '#dbe7ff',
+      lineColor: '#c9d3e6',
+      fontFamily: 'Segoe UI, system-ui, sans-serif',
+      fontSize: '14px'
+    }
+  });
+</script>
+</body>
+</html>

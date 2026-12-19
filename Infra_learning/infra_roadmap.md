@@ -32,7 +32,7 @@ est un **bonus**, à faire seulement quand le cours est à jour.
 |---|---|---|---|---|
 | **0** | 15/11 | Prérequis VPS : swap 2 Go, MySQL hôte coupé | Swap, OOM killer, systemd | ✅ |
 | **1** | avant le 23/11 | Environnement du TP : Docker (WSL) + Kafka en KRaft | Image, conteneur, compose, volumes, ports | ⬜ ← **en cours** (dans WSL) |
-| **2** | séances 1-2 | Kafka : architecture puis producer/consumer Python | Partitions, clés, offsets, acks, commits, garanties, consumer groups, lag | ⬜ (prochaine notion : partitions & clés) |
+| **2** | séances 1-2 | Kafka : architecture puis producer/consumer Python | Partitions, clés, offsets, acks, commits, garanties, consumer groups, lag | 🟡 (partitions, clés, producer, consumer, garanties, groupes, lag ✅ ; reste : batch vs streaming / 3V à cocher, labo lag optionnel) |
 | **3** | séances 3-4 | Connecteurs : REST, base relationnelle, MinIO | `BaseConnector`, auth, pagination, backoff, watermark, CDC, stockage objet | ⬜ |
 | **4** | séance 5 | Orchestration Airflow | DAG, fan-out/fan-in, trigger rules, retries, idempotence, backfill | ⬜ |
 | **5** | séance 6 | Monitoring | Latence, volume, fraîcheur, lag, alertes, logs JSON | ⬜ |
@@ -66,13 +66,13 @@ Le VPS reste disponible plus tard (bonus, ou pour comparer).
 Le dépôt est transféré par GitHub : on le clone dans WSL et on continue là-bas.
 
 Dans WSL (PC portable) — **maintenant** :
-- [ ] Cloner le dépôt dans le système de fichiers Linux (`~/…`), pas dans `/mnt/c/…` (lent, et les volumes s'y comportent mal)
-- [ ] `docker version`, `docker compose version` (v2+) ; noter si c'est Docker Desktop (intégration WSL) ou Docker Engine installé dans la distribution
-- [ ] RAM donnée à WSL (`free -h` : ≥ 4 Go libres pour Kafka + Airflow), sinon la régler dans `.wslconfig` côté Windows
-- [ ] Vérifier que le port 9092 est libre (`ss -ltn`) et que `docker pull` passe sur le réseau
-- [ ] Écrire `kafka/docker-compose.yml` (proposition prête dans `REPRISE.md`), le relire, puis le lancer
-- [ ] Créer un topic, publier un message, le relire en ligne de commande
-- [ ] Vérifier que les messages survivent à `docker compose down` puis `up` (volume nommé)
+- [x] Cloner le dépôt dans le système de fichiers Linux (`~/…`), pas dans `/mnt/c/…` (lent, et les volumes s'y comportent mal)
+- [x] `docker version`, `docker compose version` (v2+) ; noter si c'est Docker Desktop (intégration WSL) ou Docker Engine installé dans la distribution → **Docker Engine 29.1.3 installé dans Ubuntu 24.04, compose v2.40.3** (19/11)
+- [x] RAM donnée à WSL (`free -h` : ≥ 4 Go libres pour Kafka + Airflow), sinon la régler dans `.wslconfig` côté Windows → **15 Go, 13 Go disponibles, 4 Go de swap** (19/11)
+- [x] Vérifier que le port 9092 est libre (`ss -ltn`) et que `docker pull` passe sur le réseau
+- [x] Écrire `kafka/docker-compose.yml` (proposition prête dans `REPRISE.md`), le relire, puis le lancer
+- [x] Créer un topic, publier un message, le relire en ligne de commande
+- [x] Vérifier que les messages survivent à `docker compose down` puis `up` (volume nommé)
 
 Sur le VPS — plus tard, si utile :
 - [x] RAM, ports 9092/9093 libres, compose disponible (vérifié le 16/11 ; la commande y est `docker-compose`)
@@ -88,21 +88,22 @@ Sur le VPS — plus tard, si utile :
 **Notions, dans l'ordre :**
 - [x] Pourquoi Kafka : état vs événements, découplage, polling et watermark, suppressions invisibles (vu dans le récap)
 - [x] Broker, topic, offset, offsets des consommateurs (vu dans le récap)
-- [ ] **Partitions et clés** : hachage de la clé, ordre garanti par partition seulement, hot partitions (exemple Vélib' : `station_id`)
-- [ ] Producer : sérialisation, clé, `acks` (0 / 1 / all), `flush()`, callback de livraison, enveloppe d'événement
-- [ ] Consumer : boucle de `poll`, `enable.auto.commit`, commit avant / après traitement
-- [ ] Garanties : at-most-once, at-least-once, exactly-once ; consumer idempotent (UPSERT sur `event_id`)
-- [ ] Consumer groups, rebalancing, consumer lag (`kafka-consumer-groups --describe`)
-- [ ] Batch vs streaming vs micro-batch ; pull / push / événementiel ; les 3 V (+ véracité)
+- [x] **Partitions et clés** : hachage de la clé, ordre garanti par partition seulement, hot partitions (exemple Vélib' : `station_id`) → fait le 22/11 (topics `velib`, `velib-commune`, calcul murmur2 vérifié)
+- [x] Producer : sérialisation, clé, `acks` (0 / 1 / all), `flush()`, callback de livraison, enveloppe d'événement → fait les 22–23/11 (`kafka/producer.py` : enveloppe, `event_id` = sha256 déterministe, `enable.idempotence`)
+- [x] Consumer : boucle de `poll`, `enable.auto.commit`, commit avant / après traitement → fait le 24/11 (`kafka/consumer.py`, labo crash avant commit : 3 lignes en base)
+- [x] Garanties : at-most-once, at-least-once, exactly-once ; consumer idempotent (UPSERT sur `event_id`) → fait le 24/11 (ordre commit/traitement + UPSERT vérifié en labo)
+- [x] Consumer groups, rebalancing, consumer lag (`kafka-consumer-groups --describe`) → fait le 25/11
+- [x] Batch vs streaming vs micro-batch ; pull / push / événementiel ; les 3 V (+ véracité) → fait les 23–27/11 (une étiquette par liaison vs une étiquette de traitement ; micro-batch ; Lambda / Kappa)
 
 **Labos « faire casser » :**
-- [ ] Clé à 3 valeurs sur 3 partitions puis sur 6 → observer la hot partition
-- [ ] 4 consumers pour 3 partitions → un consumer reste inactif
-- [ ] Producer sans `flush()` → messages perdus
-- [ ] `enable.auto.commit=True` + `kill -9` en plein traitement → message perdu ; commit après traitement → doublon
-- [ ] Arrêter un consumer → voir le lag monter, puis le rattrapage au redémarrage
+- [x] Clé à 3 valeurs sur 3 partitions puis sur 6 → observer la hot partition (fait le 22/11 en variante : clé commune, 0 / 300 / 1100 ; effet du passage à 4 partitions calculé avec murmur2)
+- [x] 4 consumers pour 3 partitions → un consumer reste inactif → fait le 25/11 (topic `demo-groupes` : c4 inactif ; arrêt de c2 → rebalancing « range » qui redistribue tout)
+- [x] Producer sans `flush()` → messages perdus (22/11, `kafka/producer.py` : sans flush = arrivés par chance mais aucune callback ; `--crash` (`os._exit`) = 3 messages perdus ; + piège CRC32 vs murmur2 corrigé par `partitioner: murmur2_random`)
+- [x] `enable.auto.commit=True` + `kill -9` en plein traitement → message perdu ; commit après traitement → doublon → fait le 18/12 (M2, `bluesky_project/consumers/stockage/consumer.py`) avec un `kill -9` simulé sur les 2 ordres manuels : commit→écriture = perte silencieuse, écriture→commit = 1 doublon ignoré. Variante `auto.commit=True` vue en théorie seulement
+- [x] Arrêter un consumer → voir le lag monter, puis le rattrapage au redémarrage → fait le 18-19/12 (M3, Kafka UI) : consumer arrêté + producer 30 s → lag 13 898 (= livrés) ; 1 consumer rattrape à ~110 msg/s ; 3 consumers = 2 partitions chacun, ~195 msg/s (goulot : SQLite, un seul écrivain)
 
 **Livrables :** fiche de cadrage (S1, Vélib' × météo proposé) ; section « Topic d'ingestion » du README (S2 : nom, partitions, clé, format).
+- [x] **Projet de groupe, étape 3 (Kafka)** → fait le 26/11 dans `~/paris-velib-pipeline` (topic `velib-station-status`, 3 partitions, clé `station_id`, producer + consumer SQLite idempotent, `docs/03-kafka.md`). Poussé sur `main` (`dae4820`).
 
 ---
 
@@ -162,6 +163,8 @@ Sur le VPS — plus tard, si utile :
 - [ ] Check-list projet du cours (code, DAG, monitoring, documentation)
 - [ ] Démo live stable (50 % de la note) + plan B (données enregistrées republiées, captures)
 - [ ] Révisions QCM : thèmes garantis + slides « erreurs fréquentes »
+  - [x] Partie Kafka : 14 QCM, 147 questions dans `kafka_jeux/` (29/11)
+  - [x] Mini-jeux Kafka : crash du consumer, acks, consumer group, partitionneur, listeners (29/11)
 
 ---
 
@@ -192,6 +195,11 @@ Sur le VPS — plus tard, si utile :
 ### B5 — Calcul et stockage analytique
 
 - [ ] `transform.py` en PySpark et en DuckDB ; BigQuery ou Snowflake ; dbt ; Kafka Streams / Flink / Schema Registry (suite du cours)
+
+### B6 — Side quests « couche basse » (processus, threads, sockets, async)
+
+- [ ] Détail : `Infra_learning/side_quests_bas_niveau.md` — serveur HTTP à la main en 4 versions (sync / threads / fork / asyncio),
+  observer les processus du VPS, mini file de tâches `multiprocessing`, mini « Kafka » en fichier
 
 ---
 

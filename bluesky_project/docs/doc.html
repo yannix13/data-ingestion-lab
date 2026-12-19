@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bluesky × Kafka : journal de projet</title>
+<style>
+  :root{
+    --bg:#0d1224; --bg2:#141b33; --card:#1a2342; --card2:#212c52; --txt:#e6e9f5; --muted:#9aa3c7; --line:#2e3a66;
+    --sky:#38bdf8; --violet:#a78bfa; --pink:#f472b6; --orange:#fb923c; --green:#34d399; --yellow:#facc15; --red:#f87171; --teal:#2dd4bf; --indigo:#818cf8;
+    --fait:#34d399; --encours:#facc15; --avenir:#64748b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 10% -10%,#1e2a5a 0,transparent 60%),radial-gradient(900px 500px at 110% 10%,#3b1d5a 0,transparent 55%),var(--bg);
+       color:var(--txt);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  a{color:var(--sky)}
+  code{background:#0b1020;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:.88em;color:#c7d2fe}
+  pre{background:#0b1020;border:1px solid var(--line);border-radius:10px;padding:12px 14px;overflow:auto;font-size:.85em;color:#c7d2fe}
+  .wrap{max-width:1180px;margin:0 auto;padding:32px 20px 80px}
+  h1{font-size:2.3rem;margin:0 0 6px;background:linear-gradient(90deg,var(--sky),var(--violet),var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent}
+  h2{font-size:1.45rem;margin:48px 0 6px;display:flex;align-items:center;gap:10px}
+  h2 .dot{width:12px;height:12px;border-radius:50%;background:var(--sky);box-shadow:0 0 12px var(--sky)}
+  .lead{color:var(--muted);margin:0 0 18px}
+  .hint{color:var(--muted);font-size:.9rem;margin:4px 0 14px}
+
+  /* --- En-tête --- */
+  .hero{display:grid;grid-template-columns:1.4fr 1fr;gap:20px;align-items:stretch}
+  .panel{background:linear-gradient(160deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+  .stat{background:#0b1020;border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+  .stat b{display:block;font-size:1.5rem}
+  .progress{height:12px;background:#0b1020;border-radius:99px;overflow:hidden;border:1px solid var(--line);margin:10px 0 4px}
+  .progress > div{height:100%;background:linear-gradient(90deg,var(--green),var(--sky),var(--violet));transition:width .6s}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.85rem;color:var(--muted)}
+  .legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle;background:var(--c)}
+
+  /* --- Architecture --- */
+  .archi{background:linear-gradient(160deg,#111936,#0b1020);border:1px solid var(--line);border-radius:18px;padding:10px}
+  svg text{font-family:system-ui,sans-serif}
+  .node{cursor:pointer;transition:opacity .25s}
+  .node rect.box{stroke-width:2;transition:filter .2s}
+  .node:hover rect.box{filter:drop-shadow(0 0 10px var(--glow))}
+  .edge{fill:none;stroke-width:2.5;stroke-dasharray:7 7;animation:flow 1.2s linear infinite}
+  .edge.off{animation:none;opacity:.35}
+  @keyframes flow{to{stroke-dashoffset:-14}}
+  .dim{opacity:.18!important}
+
+  /* --- Frise des milestones --- */
+  .timeline{position:relative;margin-top:10px;padding-left:46px}
+  .timeline::before{content:"";position:absolute;left:18px;top:6px;bottom:6px;width:4px;border-radius:4px;
+     background:linear-gradient(var(--sky),var(--violet),var(--pink),var(--orange),var(--green),var(--teal),var(--yellow),var(--indigo),var(--red))}
+  .ms{position:relative;margin:0 0 16px;background:linear-gradient(160deg,var(--card),var(--bg2));border:1px solid var(--line);border-left:5px solid var(--c);
+      border-radius:14px;padding:14px 18px;cursor:pointer;transition:transform .15s,box-shadow .2s,opacity .25s}
+  .ms:hover{transform:translateX(4px);box-shadow:0 0 0 1px var(--c),0 8px 28px -10px var(--c)}
+  .ms::before{content:attr(data-num);position:absolute;left:-46px;top:12px;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
+      font-weight:700;font-size:.85rem;background:var(--bg);border:3px solid var(--c);color:var(--c)}
+  .ms-head{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+  .ms h3{margin:0;font-size:1.1rem}
+  .ms p{margin:6px 0 8px;color:var(--muted)}
+  .badge{font-size:.75rem;font-weight:700;padding:3px 10px;border-radius:99px;text-transform:uppercase;letter-spacing:.04em}
+  .b-fait{background:#063d2c;color:var(--fait);border:1px solid var(--fait)}
+  .b-encours{background:#3d3306;color:var(--encours);border:1px solid var(--encours)}
+  .b-avenir{background:#1e2538;color:#94a3b8;border:1px solid #475569}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:.78rem;padding:2px 9px;border-radius:99px;background:#0b1020;border:1px solid var(--line);color:#c7d2fe}
+  .chip.built{border-color:var(--c);color:var(--c)}
+  .link{font-size:.8rem;color:var(--muted);margin-top:6px}
+
+  /* --- Carte des notions --- */
+  .notions{display:flex;flex-wrap:wrap;gap:8px}
+  .notion{cursor:pointer;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-size:.88rem;transition:all .2s}
+  .notion:hover,.notion.on{background:var(--violet);color:#0d1224;border-color:var(--violet)}
+  .notion small{opacity:.7;margin-left:4px}
+
+  /* --- Fenêtre de détail --- */
+  .modal{position:fixed;inset:0;background:rgba(5,8,20,.75);backdrop-filter:blur(4px);display:none;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto;z-index:10}
+  .modal.open{display:flex}
+  .sheet{background:linear-gradient(170deg,var(--card2),var(--bg2));border:1px solid var(--line);border-top:6px solid var(--c);border-radius:18px;max-width:860px;width:100%;padding:22px 26px;position:relative}
+  .close{position:absolute;right:14px;top:10px;background:none;border:0;color:var(--muted);font-size:1.6rem;cursor:pointer}
+  .tabs{display:flex;gap:8px;margin:14px 0 10px}
+  .tab{padding:7px 14px;border-radius:10px;border:1px solid var(--line);background:#0b1020;color:var(--muted);cursor:pointer;font-weight:600}
+  .tab.on{background:var(--c);color:#0d1224;border-color:var(--c)}
+  .pane{display:none}.pane.on{display:block}
+  .why{background:#0b1020;border-left:4px solid var(--c);border-radius:8px;padding:10px 14px;margin:10px 0}
+  .steps{counter-reset:s;list-style:none;padding:0;margin:8px 0}
+  .steps li{counter-increment:s;position:relative;padding:8px 12px 8px 44px;margin:6px 0;background:#0f1630;border:1px solid var(--line);border-radius:10px}
+  .steps li::before{content:counter(s);position:absolute;left:10px;top:8px;width:24px;height:24px;border-radius:50%;background:var(--c);color:#0d1224;font-weight:700;display:grid;place-items:center;font-size:.8rem}
+  .empty{color:var(--muted);font-style:italic;padding:12px;border:1px dashed var(--line);border-radius:10px}
+  table{border-collapse:collapse;width:100%;font-size:.9rem;margin:8px 0}
+  th,td{border:1px solid var(--line);padding:6px 10px;text-align:left}
+  th{background:#0b1020;color:var(--sky)}
+  .bar{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:.85rem}
+  .bar i{display:block;height:14px;border-radius:4px;background:var(--c)}
+  @media (max-width:820px){.hero{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ===================== EN-TÊTE ===================== -->
+  <div class="hero">
+    <div class="panel">
+      <h1>Bluesky × Kafka</h1>
+      <p class="lead">Faire passer le flux public de Bluesky dans Kafka, et pratiquer en vrai tout ce qu'on a vu en théorie :
+        clés, enveloppe, commits, lag, groupes, rejeu, DLQ… Et le <b>voir en direct</b> dans une app (FastAPI + React/Vite + Tailwind + ECharts).</p>
+      <div class="progress"><div id="prog" style="width:0"></div></div>
+      <div class="legend">
+        <span style="--c:var(--fait)">fait</span>
+        <span style="--c:var(--encours)">en cours</span>
+        <span style="--c:var(--avenir)">à venir</span>
+      </div>
+    </div>
+    <div class="panel">
+      <b>Le flux mesuré (27/11, 10 s)</b>
+      <div class="stats">
+        <div class="stat"><b style="color:var(--sky)">~440</b>événements / s</div>
+        <div class="stat"><b style="color:var(--pink)">65 %</b>sont des likes</div>
+        <div class="stat"><b style="color:var(--orange)">3</b>opérations : create, update, delete</div>
+      </div>
+      <div style="margin-top:12px" id="mix"></div>
+    </div>
+  </div>
+
+  <!-- ===================== ARCHITECTURE ===================== -->
+  <h2><span class="dot"></span>Architecture cible</h2>
+  <p class="hint">Chaque boîte est construite par une milestone (sa couleur). Les flèches animées = déjà en place ; pâles = pas encore construit.
+     <b>Clique sur une boîte</b> pour ouvrir la milestone qui la construit.</p>
+  <div class="archi"><svg id="archi" viewBox="0 0 1220 560" width="100%"></svg></div>
+
+  <!-- ===================== MILESTONES ===================== -->
+  <h2><span class="dot" style="background:var(--violet);box-shadow:0 0 12px var(--violet)"></span>Milestones</h2>
+  <p class="hint">Chacune s'appuie sur la précédente (la ligne de gauche). <b>Clique sur une carte</b> : onglet « Ce qu'on va faire » puis « Ce qu'on a fait ».</p>
+  <div class="timeline" id="timeline"></div>
+
+  <!-- ===================== NOTIONS ===================== -->
+  <h2><span class="dot" style="background:var(--pink);box-shadow:0 0 12px var(--pink)"></span>Notions du cours → où on les pratique</h2>
+  <p class="hint"><b>Clique sur une notion</b> : seules les milestones (et les boîtes de l'architecture) qui la pratiquent restent allumées. Re-clique pour tout rallumer.</p>
+  <div class="notions" id="notions"></div>
+</div>
+
+<!-- ===================== FENÊTRE DE DÉTAIL ===================== -->
+<div class="modal" id="modal" onclick="if(event.target===this)fermer()">
+  <div class="sheet" id="sheet">
+    <button class="close" onclick="fermer()">×</button>
+    <div id="sheet-body"></div>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   DONNÉES : c'est ici qu'on met à jour la doc à chaque étape.
+   statut : "fait" | "encours" | "avenir"
+   plan   : ce qu'on va faire (écrit AVANT)
+   fait   : ce qu'on a fait (écrit APRÈS) — vide tant que pas commencé
+   ===================================================================== */
+const MILESTONES = [
+{
+  id:"M0", couleur:"var(--sky)", statut:"fait",
+  titre:"Explorer l'API Jetstream",
+  resume:"Regarder les vraies données avant de choisir la clé, l'enveloppe et l'event_id.",
+  construit:["jetstream"],
+  app:[`Repérer les champs utiles aux panneaux : <code>langs</code> (langues), hashtags dans <code>facets</code>, <code>subject.uri</code> d'un like (quel post est liké).`],
+  notions:["3 V","Variété","Structure d'un événement","Choix de la clé"],
+  pourquoi:`On ne choisit pas une clé de partition ou un <code>event_id</code> à l'aveugle. Si on se trompe, on le découvre trop tard
+    (hot partition, doublons non détectés). En entreprise, cette étape s'appelle le <b>profilage de la source</b>.`,
+  plan:[
+    `Capturer <b>30 s de flux brut</b> dans un fichier <code>data/capture.jsonl</code> (une ligne = un événement), ignoré par Git (il contient des posts de vraies personnes).`,
+    `Faire l'<b>inventaire des types</b> : les champs <code>kind</code> (<code>commit</code>, <code>identity</code>, <code>account</code>), les <code>collection</code>, les <code>operation</code>.`,
+    `Disséquer <b>un événement de chaque sorte</b> : quels champs sont toujours là, lesquels sont optionnels (un <code>delete</code> n'a pas de <code>record</code>).`,
+    `Mesurer le <b>volume</b> (événements/s) et la <b>répartition</b> par collection.`,
+    `Compter les <b>comptes distincts</b> (<code>did</code>) : s'il y en a des milliers, <code>did</code> est une bonne clé de partition.`,
+    `Tester le paramètre <code>cursor</code> : se reconnecter « dans le passé » et vérifier qu'on retrouve les mêmes événements (= la logique d'un offset, côté source).`,
+    `Conclusion écrite : clé choisie, champs gardés dans le <code>payload</code>, formule de l'<code>event_id</code>.`
+  ],
+  fait:[
+    `<b>27/11 — premier coup d'œil</b> (10 s de flux, fait pour choisir la source) :`,
+    `<div class="bar"><i style="width:285px;--c:var(--pink)"></i>like 2 848</div>
+     <div class="bar"><i style="width:47px;--c:var(--sky)"></i>post 469</div>
+     <div class="bar"><i style="width:44px;--c:var(--violet)"></i>repost 438</div>
+     <div class="bar"><i style="width:39px;--c:var(--orange)"></i>follow 385</div>
+     <div class="bar"><i style="width:10px;--c:var(--teal)"></i>fm.teal.feed.play 99</div>
+     <div class="bar"><i style="width:3px;--c:var(--red)"></i>block 22</div>`,
+    `Opérations : <code>create</code> 4 243 · <code>delete</code> 88 · <code>update</code> 26.`,
+    `<b>28–30/11 — capture de 30 s</b> (9 115 événements, <code>explorer.py</code>) : structure en 3 étages, records like / follow / post (<code>langs</code>, <code>facets</code>, <code>reply</code>, <code>embed</code>), rkey / rev / cid. Détail : mini-site <code>docs/site/api-exploration.html</code>.`,
+    `<b>Décisions</b> : clé <code>did</code> (compte le plus actif = 4,4 %, <code>collection</code> = hot partition à 55 %) · <code>event_id = did + collection + rkey + rev</code> (<code>did + rev</code> : 100 collisions, un commit peut contenir 200 actions) · <code>event_time = time_us</code> (<code>createdAt</code> de −28 min à +20 h) · champs optionnels lus avec <code>.get()</code> · payload complet, textes compris.`,
+    `Reporté : test <code>cursor</code> (→ M7).`
+  ]
+},
+{
+  id:"M1", couleur:"var(--violet)", statut:"avenir",
+  titre:"Faire entrer Bluesky dans Kafka",
+  resume:"Un script qui lit le WebSocket et publie chaque événement, enveloppé, dans le topic bluesky.jetstream.v1.",
+  construit:["producer","topic","backend","app"],
+  app:[`<b>Socle</b> : backend FastAPI (= consumer, groupe <code>dashboard</code>, <code>auto.offset.reset=latest</code>, sans commit) + front React/Vite/Tailwind, relié en WebSocket.`,`Panneau <b>Pouls du réseau</b> : courbe ECharts likes / posts / follows par seconde (agrégés côté backend, pas 440 msg/s vers le navigateur).`,`Panneau <b>Feed en direct</b> : les posts qui défilent.`,`Labo : 2 onglets avec le même <code>group.id</code> → chacun ne voit qu'une partie du flux.`],
+  notions:["Push → Kafka","Nommage de topic","Partitions et clés","Enveloppe","event_id déterministe","flush / callback"],
+  pourquoi:`C'est la porte d'entrée : tant que les événements ne sont pas dans Kafka, aucun consumer ne peut travailler.
+    Jetstream <b>pousse</b> les événements (WebSocket) ; notre script les fait entrer dans le <b>bus</b> (événementiel).`,
+  plan:[
+    `Créer le topic <code>bluesky.jetstream.v1</code> : <b>6 partitions</b> (marge pour M3), rétention 24 h, compression <code>zstd</code>. Un seul topic <b>brut</b> (option C : découpage par entité en M4).`,
+    `Clé = <code>did</code> (le compte) : ordre garanti par compte, charge répartie (confirmé par M0 : compte le plus actif = 4,4 %).`,
+    `Enveloppe : <code>event_id</code> (<code>did|collection|rkey|rev</code>), <code>event_type</code>, <code>event_time</code> (depuis <code>time_us</code>), <code>source</code>, <code>version</code>, <code>payload</code> <b>complet</b>, texte des posts compris (décision du 30/11 : on garde tout).`,
+    `Afficher une ligne de stats toutes les 5 s (débit) au lieu de chaque message.`,
+    `Observer : offsets des 3 partitions qui montent, répartition, une enveloppe lue avec <code>kafka-console-consumer</code>.`
+  ],
+  fait:[]
+},
+{
+  id:"M2", couleur:"var(--pink)", statut:"avenir",
+  titre:"Consumer de stockage idempotent",
+  resume:"Groupe « stockage » : range chaque événement en base SQLite, sans doublon même après un crash.",
+  construit:["g_stockage","sqlite"],
+  app:[`Panneau <b>Salle des machines</b> v1 : les 3 partitions qui se remplissent (offsets en direct).`],
+  notions:["Commit manuel","at-least-once","UPSERT","kill -9","auto.commit"],
+  pourquoi:`Comme le labo Vélib', mais sous 440 événements/s : un crash arrive forcément <b>au milieu</b> d'un traitement.`,
+  plan:[
+    `Consumer <code>traiter → commit</code> + <code>INSERT … ON CONFLICT (event_id) DO NOTHING</code>.`,
+    `Labo : <code>kill -9</code> en plein flux → relance → compter les DOUBLON, vérifier 0 doublon en base.`,
+    `Labo : <code>enable.auto.commit=True</code> + <code>kill -9</code> → mesurer les événements perdus.`
+  ],
+  fait:[]
+},
+{
+  id:"M3", couleur:"var(--orange)", statut:"avenir",
+  titre:"Lag et scaling",
+  resume:"Ralentir le consumer, voir le lag monter pour de vrai, puis ajouter des consumers pour le faire redescendre.",
+  construit:["g_stockage"],
+  app:[`<b>Salle des machines</b> v2 : lag de chaque groupe en courbe, membres du groupe, rebalancings affichés quand on tue un consumer dans le terminal.`],
+  notions:["Lag","Consumer groups","Rebalancing","Consumer inactif"],
+  pourquoi:`Le lag est l'indicateur n°1 d'un pipeline. Avec un vrai flux continu, on le voit bouger en direct.`,
+  plan:[
+    `Ajouter un petit <code>sleep</code> au traitement → <code>kafka-consumer-groups --describe</code> toutes les 10 s : le lag grimpe.`,
+    `Lancer un 2ᵉ puis un 3ᵉ consumer dans le même groupe → rebalancing → le lag redescend.`,
+    `Lancer un 4ᵉ consumer → il reste inactif (3 partitions).`
+  ],
+  fait:[]
+},
+{
+  id:"M4", couleur:"var(--green)", statut:"avenir",
+  titre:"Plusieurs groupes : stats et alertes",
+  resume:"Deux nouveaux groupes lisent le même topic, chacun à son rythme. Les alertes sont republiées dans un topic dérivé.",
+  construit:["g_stats","stats","g_alertes","topic_alertes"],
+  app:[`Panneau <b>Viralité</b> : posts qui gagnent des likes le plus vite (fenêtre de 5 min, topic <code>bluesky.trending.v1</code>).`,`Panneaux <b>Hashtags en vogue</b> et <b>Langues</b> (calculés à partir des textes).`,`Panneau <b>Alertes</b> : alimenté par <code>bluesky.alertes.v1</code>.`],
+  notions:["Découplage","Plusieurs groupes","Consumer + producer","Topic dérivé"],
+  pourquoi:`Le découplage en vrai : on ajoute des lecteurs <b>sans toucher au producer</b>. Et un consumer qui republie = la base du stream processing (Kafka Streams, Flink).`,
+  plan:[
+    `Groupe <code>g_routage</code> : lit le brut et republie par entité (<code>bluesky.posts.v1</code>, <code>.likes.v1</code>, <code>.reposts.v1</code>, <code>.follows.v1</code>, <code>.autres.v1</code>).`,
+    `Groupe <code>stats</code> : événements par minute et par collection.`,
+    `Groupe <code>alertes</code> : détecter un comportement anormal (ex. un compte qui fait 50 follows en 1 minute) → publier dans <code>bluesky.alertes.v1</code>.`,
+    `Arrêter un groupe : les deux autres continuent, son lag l'attend.`
+  ],
+  fait:[]
+},
+{
+  id:"M5", couleur:"var(--teal)", statut:"avenir",
+  titre:"Performance",
+  resume:"Mesurer l'effet de linger.ms / batch.size côté producer et du micro-batch côté consumer.",
+  construit:["producer","g_stockage"],
+  app:[`Afficher débit producer, taille moyenne des paquets, débit consumer : voir l'effet d'un réglage en direct.`],
+  notions:["linger.ms / batch.size","Micro-batch","Débit vs latence"],
+  pourquoi:`À 440 événements/s, écrire en base un par un commence à coûter. Le compromis débit / latence devient mesurable.`,
+  plan:[
+    `Producer : comparer <code>linger.ms=0</code> et <code>100</code> (nombre de requêtes, taille des paquets).`,
+    `Consumer : <code>poll()</code> + 1 INSERT vs <code>consume(500)</code> + <code>executemany</code> : comparer le débit.`
+  ],
+  fait:[]
+},
+{
+  id:"M6", couleur:"var(--yellow)", statut:"avenir",
+  titre:"Robustesse : DLQ et versioning",
+  resume:"Que faire d'un message illisible ? Comment changer l'enveloppe sans casser les consumers ?",
+  construit:["dlq"],
+  app:[`Compteur et liste des messages en DLQ avec leur motif d'erreur.`],
+  notions:["DLQ","Message empoisonné","Versioning 1.0 → 1.1"],
+  pourquoi:`Un seul message mal formé peut bloquer un consumer pour toujours (il plante, redémarre, relit le même…).`,
+  plan:[
+    `Injecter un message empoisonné → observer le blocage.`,
+    `Envoyer les messages illisibles dans <code>bluesky.jetstream.dlq</code>, enrichis du motif d'erreur.`,
+    `Ajouter un champ à l'enveloppe (1.1) : consumer d'abord, producer ensuite.`,
+    `<i>Optionnel</i> : vrai logging dans le producer (module <code>logging</code>, fichier, niveaux INFO/ERROR, horodatage) à la place des <code>print</code> de <code>on_delivery</code>.`
+  ],
+  fait:[]
+},
+{
+  id:"M7", couleur:"var(--indigo)", statut:"avenir",
+  titre:"Rejeu et reprise",
+  resume:"Rejouer l'historique côté Kafka (reset d'offset) et côté source (cursor Jetstream).",
+  construit:["topic","producer"],
+  app:[`Bouton <b>Revoir la dernière heure</b> : les panneaux se recalculent depuis l'historique Kafka.`],
+  notions:["Reset d'offset","Kappa","cursor","event_time vs heure Kafka"],
+  pourquoi:`Corriger un bug et recalculer le passé = l'architecture Kappa. Et si c'est le producer qui crashe, le <code>cursor</code> évite de perdre le flux pendant la panne.`,
+  plan:[
+    `Bug volontaire dans <code>stats</code>, correction, <code>--reset-offsets --to-datetime</code>, recalcul.`,
+    `Producer : sauvegarder le dernier <code>time_us</code>, crash, reprise avec <code>cursor</code> → combien d'événements récupérés.`,
+    `Mesurer l'écart entre <code>event_time</code> (Bluesky) et l'horodatage Kafka.`
+  ],
+  fait:[]
+},
+{
+  id:"M8", couleur:"var(--red)", statut:"avenir",
+  titre:"Bonus",
+  resume:"Compaction et tombstones, Avro + Schema Registry, transactions Kafka.",
+  construit:[],
+  app:[],
+  notions:["Compaction / tombstones","Avro + Schema Registry","Transactions (exactly-once)"],
+  pourquoi:`Les <code>delete</code> de Bluesky se traduisent naturellement en <b>tombstones</b> Kafka. Le reste : pour aller au-delà du cours.`,
+  plan:[
+    `Topic compacté « dernier état de chaque post », les <code>delete</code> → tombstones.`,
+    `Remplacer JSON par Avro + Schema Registry (sur <code>127.0.0.1:8085</code>).`,
+    `Transactions Kafka : lire, traiter, écrire, commiter en une seule opération.`,
+    `Enrichissement : did → pseudo (annuaire PLC / API publique) avec cache.`,
+    `Suppressions (RGPD) : appliquer les <code>delete</code> aux données stockées.`
+  ],
+  fait:[]
+}
+];
+
+/* Boîtes de l'architecture : id, libellé, sous-titre, position, milestone qui la construit */
+const NODES = [
+  {id:"jetstream",    x:20,  y:180, label:"Bluesky Jetstream", sub:"WebSocket · ~440 évts/s", ms:"M0"},
+  {id:"producer",     x:265, y:180, label:"producer.py",       sub:"enveloppe + clé did",     ms:"M1"},
+  {id:"topic",        x:510, y:180, label:"bluesky.jetstream.v1", sub:"6 partitions",        ms:"M1", parts:true},
+  {id:"dlq",          x:510, y:350, label:"bluesky.jetstream.dlq", sub:"messages illisibles", ms:"M6"},
+  {id:"g_stockage",   x:770, y:40,  label:"groupe stockage",   sub:"traiter → commit",        ms:"M2"},
+  {id:"g_stats",      x:770, y:180, label:"groupe stats",      sub:"par minute",              ms:"M4"},
+  {id:"g_alertes",    x:770, y:320, label:"groupe alertes",    sub:"consumer + producer",     ms:"M4"},
+  {id:"sqlite",       x:1020, y:40,  label:"SQLite",            sub:"UPSERT event_id",         ms:"M2"},
+  {id:"stats",        x:1020, y:180, label:"table stats",       sub:"évts / min",              ms:"M4"},
+  {id:"topic_alertes",x:1020, y:320, label:"bluesky.alertes.v1",sub:"topic dérivé",            ms:"M4"},
+  {id:"backend",      x:770, y:470, label:"FastAPI",           sub:"groupe dashboard",        ms:"M1"},
+  {id:"app",          x:1020, y:470, label:"App React",         sub:"panneaux en direct",      ms:"M1"},
+];
+const EDGES = [
+  ["jetstream","producer","push"],["producer","topic","produce"],
+  ["topic","g_stockage","poll"],["topic","g_stats","poll"],["topic","g_alertes","poll"],
+  ["g_stockage","sqlite",""],["g_stats","stats",""],["g_alertes","topic_alertes","produce"],
+  ["g_stockage","dlq",""],["topic","backend","poll"],["topic_alertes","backend",""],["backend","app","WebSocket"]
+];
+
+/* ===================== RENDU ===================== */
+const W=180,H=66, msById=Object.fromEntries(MILESTONES.map(m=>[m.id,m]));
+const actif = n => msById[n.ms].statut!=="avenir";
+
+function couleur(v){ return getComputedStyle(document.documentElement).getPropertyValue(v.slice(4,-1)).trim(); }
+
+function dessinerArchi(){
+  const svg=document.getElementById("archi"); let s="";
+  for(const [a,b,lab] of EDGES){
+    const A=NODES.find(n=>n.id===a),B=NODES.find(n=>n.id===b);
+    let x1=A.x+W,y1=A.y+H/2,x2=B.x,y2=B.y+H/2;
+    if(b==="dlq"){x1=A.x;y1=A.y+H/2;x2=B.x+W;y2=B.y+H/2;}
+    if(a==="topic_alertes"){x1=A.x+W/2;y1=A.y+H;x2=B.x+W-30;y2=B.y;}
+    const mx=(x1+x2)/2, on=actif(A)&&actif(B), c=couleur(msById[B.ms].couleur);
+    s+=`<path class="edge ${on?"":"off"}" data-a="${a}" data-b="${b}" stroke="${c}" d="${a==="topic_alertes"?`M${x1},${y1} C${x1},${(y1+y2)/2} ${x2},${(y1+y2)/2} ${x2},${y2}`:`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`}"/>`;
+    if(lab) s+=`<text x="${mx}" y="${(y1+y2)/2-8}" fill="#9aa3c7" font-size="12" text-anchor="middle">${lab}</text>`;
+  }
+  for(const n of NODES){
+    const m=msById[n.ms], c=couleur(m.couleur), on=actif(n);
+    s+=`<g class="node" data-id="${n.id}" data-ms="${n.ms}" style="--glow:${c}" onclick="ouvrir('${n.ms}')">
+      <rect class="box" x="${n.x}" y="${n.y}" width="${W}" height="${H}" rx="14" fill="${on?"#1a2342":"#121831"}" stroke="${c}" ${on?"":'stroke-dasharray="6 5"'}/>
+      <text x="${n.x+14}" y="${n.y+26}" fill="${on?"#e6e9f5":"#7d86ad"}" font-size="13" font-weight="700">${n.label}</text>
+      <text x="${n.x+14}" y="${n.y+46}" fill="#9aa3c7" font-size="12">${n.sub}</text>
+      <rect x="${n.x+W-44}" y="${n.y-11}" width="40" height="20" rx="10" fill="${c}"/>
+      <text x="${n.x+W-24}" y="${n.y+3}" fill="#0d1224" font-size="11" font-weight="700" text-anchor="middle">${n.ms}</text>
+      ${n.parts?[0,1,2].map(i=>`<rect x="${n.x+14+i*52}" y="${n.y+H+6}" width="46" height="14" rx="4" fill="${c}" opacity="${on?.8:.3}"/><text x="${n.x+37+i*52}" y="${n.y+H+17}" fill="#0d1224" font-size="10" text-anchor="middle" font-weight="700">P${i}</text>`).join(""):""}
+    </g>`;
+  }
+  s+=`<text x="${NODES.find(n=>n.id==="dlq").x+W+40}" y="${NODES.find(n=>n.id==="dlq").y+H/2+18}" fill="#9aa3c7" font-size="12" text-anchor="middle">rejet</text>`;
+  svg.innerHTML=s;
+}
+
+const LIB={fait:"fait",encours:"en cours",avenir:"à venir"};
+function dessinerFrise(){
+  const t=document.getElementById("timeline");
+  t.innerHTML=MILESTONES.map((m,i)=>`
+    <div class="ms" data-id="${m.id}" data-num="${m.id}" style="--c:${m.couleur}" onclick="ouvrir('${m.id}')">
+      <div class="ms-head"><h3>${m.titre}</h3><span class="badge b-${m.statut}">${LIB[m.statut]}</span></div>
+      <p>${m.resume}</p>
+      <div class="chips">
+        ${m.construit.map(c=>`<span class="chip built">▣ ${NODES.find(n=>n.id===c).label}</span>`).join("")}
+        ${m.notions.map(n=>`<span class="chip">${n}</span>`).join("")}
+      </div>
+      ${m.app.length?`<div class="link" style="color:var(--c)">🖥 côté app : ${m.app.length} ajout(s)</div>`:""}
+      ${i>0?`<div class="link">↳ s'appuie sur <b>${MILESTONES[i-1].id}</b> · ${MILESTONES[i-1].titre}</div>`:""}
+    </div>`).join("");
+  const nb=MILESTONES.length, f=MILESTONES.filter(m=>m.statut==="fait").length, e=MILESTONES.filter(m=>m.statut==="encours").length;
+  document.getElementById("prog").style.width=((f+e*.5)/nb*100)+"%";
+}
+
+function dessinerNotions(){
+  const toutes=[...new Set(MILESTONES.flatMap(m=>m.notions))];
+  document.getElementById("notions").innerHTML=toutes.map(n=>{
+    const k=MILESTONES.filter(m=>m.notions.includes(n)).map(m=>m.id).join(", ");
+    return `<span class="notion" data-n="${n}" onclick="filtrer(this)">${n}<small>${k}</small></span>`;}).join("");
+}
+
+function filtrer(el){
+  const deja=el.classList.contains("on");
+  document.querySelectorAll(".notion").forEach(x=>x.classList.remove("on"));
+  document.querySelectorAll(".dim").forEach(x=>x.classList.remove("dim"));
+  if(deja) return;
+  el.classList.add("on");
+  const ids=MILESTONES.filter(m=>m.notions.includes(el.dataset.n)).map(m=>m.id);
+  document.querySelectorAll(".ms").forEach(c=>{ if(!ids.includes(c.dataset.id)) c.classList.add("dim"); });
+  const boites=new Set(MILESTONES.filter(m=>ids.includes(m.id)).flatMap(m=>m.construit));
+  document.querySelectorAll(".node").forEach(g=>{ if(!boites.has(g.dataset.id)) g.classList.add("dim"); });
+  document.querySelectorAll(".edge").forEach(p=>{ if(!(boites.has(p.dataset.a)||boites.has(p.dataset.b))) p.classList.add("dim"); });
+  document.getElementById("timeline").scrollIntoView({behavior:"smooth"});
+}
+
+function ouvrir(id){
+  const m=msById[id], i=MILESTONES.indexOf(m);
+  document.getElementById("sheet").style.setProperty("--c",m.couleur);
+  document.getElementById("sheet-body").innerHTML=`
+    <div class="ms-head"><h2 style="margin:0">${m.id} · ${m.titre}</h2><span class="badge b-${m.statut}">${LIB[m.statut]}</span></div>
+    <div class="why"><b>Pourquoi cette étape ?</b><br>${m.pourquoi}</div>
+    <div class="chips">${m.notions.map(n=>`<span class="chip">${n}</span>`).join("")}</div>
+    ${m.app.length?`<div class="why" style="border-color:var(--pink)"><b>🖥 Côté app</b><ul style="margin:6px 0 0;padding-left:20px">${m.app.map(a=>`<li>${a}</li>`).join("")}</ul></div>`:""}
+    <div class="tabs">
+      <button class="tab on" onclick="onglet(this,'plan')">📋 Ce qu'on va faire</button>
+      <button class="tab" onclick="onglet(this,'fait')">✅ Ce qu'on a fait</button>
+    </div>
+    <div class="pane on" id="p-plan"><ol class="steps">${m.plan.map(p=>`<li>${p}</li>`).join("")}</ol></div>
+    <div class="pane" id="p-fait">${m.fait.length?m.fait.map(f=>`<div style="margin:8px 0">${f}</div>`).join(""):`<div class="empty">Pas encore commencé.</div>`}</div>
+    <div class="link" style="margin-top:16px">
+      ${i>0?`← <a href="#" onclick="ouvrir('${MILESTONES[i-1].id}');return false">${MILESTONES[i-1].id}</a>`:""}
+      ${i<MILESTONES.length-1?` &nbsp;·&nbsp; <a href="#" onclick="ouvrir('${MILESTONES[i+1].id}');return false">${MILESTONES[i+1].id}</a> →`:""}
+    </div>`;
+  document.getElementById("modal").classList.add("open");
+}
+function onglet(b,k){
+  document.querySelectorAll(".tab").forEach(x=>x.classList.remove("on")); b.classList.add("on");
+  document.querySelectorAll(".pane").forEach(x=>x.classList.remove("on")); document.getElementById("p-"+k).classList.add("on");
+}
+function fermer(){ document.getElementById("modal").classList.remove("open"); }
+document.addEventListener("keydown",e=>{ if(e.key==="Escape") fermer(); });
+
+/* Petit mix du flux dans l'en-tête */
+document.getElementById("mix").innerHTML=[["like",2848,"--pink"],["post",469,"--sky"],["repost",438,"--violet"],["follow",385,"--orange"],["autres",234,"--teal"]]
+  .map(([k,v,c])=>`<div class="bar"><i style="width:${v/2848*260}px;--c:var(${c})"></i>${k} ${v}</div>`).join("");
+
+dessinerArchi(); dessinerFrise(); dessinerNotions();
+</script>
+</body>
+</html>
