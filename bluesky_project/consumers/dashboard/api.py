@@ -1,5 +1,5 @@
 """Étape A2 — le backend du dashboard, version WEB : lit Kafka et pousse chaque événement aux onglets par WebSocket.
-
+⭐ VERSION PÉDAGOGIQUE (A2), gardée pour comprendre le pont thread → asyncio. L'interface React (A3) utilise live.py (même dossier), qui agrège au lieu de tout pousser.
 Construit à partir de test-terminal.py (A1, version terminal, même dossier) : même boucle poll, mais au lieu de print()
 les messages partent vers le navigateur. ⚠ Même groupe « dashboard » : ne pas lancer les deux en même temps.
 

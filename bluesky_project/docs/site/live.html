@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A3 — live.py, le backend de l'interface · Bluesky × Kafka</title>
+<!-- ⚠ FICHIER GÉNÉRÉ par _gen/gen_live.py à partir de _gen/live_modele.html : modifier le modèle, pas live.html -->
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="vendor/atom-one-dark.min.css">
+<script src="vendor/highlight.min.js"></script>
+<link rel="stylesheet" href="theme.css">
+<style>
+  /* ---------- le schéma ---------- */
+  .schema-live{position:relative;display:grid;grid-template-columns:170px 1fr 190px 1fr 170px;grid-template-rows:auto auto auto;gap:22px 34px;padding:34px 10px 10px}
+  .schema-live > *{position:relative;z-index:1}
+  .schema-live svg.fl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:3}
+  .voie{grid-row:1 / 4;border:3px dashed var(--c);border-radius:26px;margin:-26px -14px -12px;z-index:0 !important;background:color-mix(in srgb,var(--c) 6%,transparent)}
+  .voie span{position:absolute;top:-15px;left:16px;background:#fff;border:2px solid var(--encre);border-radius:99px;padding:1px 12px;font:600 .85rem var(--titre);white-space:nowrap}
+  .nd{border:var(--bord);box-shadow:var(--ombre-p);border-radius:18px;padding:10px 12px;background:#fff;cursor:pointer;transition:transform .12s,box-shadow .12s,opacity .2s;align-self:center}
+  .nd:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--encre)}
+  .nd .r{display:block;font:800 .68rem var(--titre);text-transform:uppercase;letter-spacing:.06em;color:var(--c)}
+  .nd b{font-family:var(--titre);font-size:1.05rem}
+  .nd small{display:block;color:var(--muted);font-size:.8rem;line-height:1.35}
+  .nd.ext{background:var(--p-jaune)}
+  .nd.partage{background:var(--p-violet);border-style:double;border-width:5px}
+  .nd.actif{box-shadow:0 0 0 5px var(--corail),var(--ombre-p);transform:translateY(-3px)}
+  .schema-live.pas .nd:not(.actif){opacity:.45}
+  svg.fl path{fill:none;stroke-width:2.6;opacity:.8;transition:all .25s}
+  svg.fl path.on{stroke-width:4.5;opacity:1;stroke-dasharray:8 6;animation:defile .6s linear infinite}
+  @keyframes defile{to{stroke-dashoffset:-28}}
+  svg.fl text{font:700 11.5px "Nunito",sans-serif;paint-order:stroke;stroke:#fff;stroke-width:4px}
+  .schema-live.pas svg.fl path:not(.on){opacity:.18}
+  @media (max-width:1000px){.schema-live{grid-template-columns:1fr;}.voie{display:none}.schema-live svg.fl{display:none}}
+
+  .commandes{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+  .commandes button{font:600 .92rem var(--titre);border:2px solid var(--encre);box-shadow:3px 3px 0 var(--encre);border-radius:12px;background:var(--p-jaune);padding:5px 14px;cursor:pointer}
+  .commandes button:disabled{opacity:.4;cursor:default}
+  .commandes button.on{background:var(--corail);color:#fff}
+  .commandes .compteur{font-family:var(--titre);color:var(--muted);margin-left:auto}
+  .explication{border:2px dashed var(--encre);border-radius:16px;padding:10px 14px;background:#fff;min-height:54px}
+
+  /* ---------- extraits de code (lignes numérotées, surlignées) ---------- */
+  pre.code-api .ln.hl{background:rgba(249,115,22,.28);box-shadow:inset 4px 0 0 #f97316}
+  pre.code-api .ln.hl .num-l{color:#fdba74}
+
+  /* ---------- carte du fichier ---------- */
+  .carte-fichier{display:grid;gap:8px}
+  .bloc-f{display:grid;grid-template-columns:92px 1fr auto;gap:12px;align-items:center;border:2px solid var(--encre);border-radius:14px;padding:8px 12px;background:var(--fond,#fff);cursor:pointer;transition:transform .12s}
+  .bloc-f:hover{transform:translateX(4px)}
+  .bloc-f .l{font:700 .8rem ui-monospace,monospace;color:var(--muted)}
+  .bloc-f b{font-family:var(--titre)}
+  .bloc-f .t{font-size:.78rem;font-weight:700;border:1.5px solid var(--encre);border-radius:99px;padding:0 9px;background:#fff}
+</style>
+</head>
+<body>
+
+<!-- ===================== NAVBAR ===================== -->
+<nav class="nav">
+  <a class="brand" href="api-exploration.html"><span>Bluesky × Kafka</span></a>
+  <div class="dropdown" id="dd">
+    <button class="dd-btn" onclick="document.getElementById('dd').classList.toggle('open')">Pages ▾</button>
+    <div class="dd-menu">
+      <a href="architecture.html" style="--c:var(--green)"><i></i>Architecture animée</a>
+      <a href="cheminement.html" style="--c:var(--teal)"><i></i>Cheminement</a>
+      <a href="api-exploration.html" style="--c:var(--sky)"><i></i>M0 — API exploration</a>
+      <a href="m1-producer.html" style="--c:var(--violet)"><i></i>M1 — Faire entrer Bluesky dans Kafka</a>
+      <a href="dashboard-api.html" style="--c:var(--pink)"><i></i>A2 — Backend du dashboard (api.py)</a>
+      <a href="m2-stockage.html" style="--c:#6366f1"><i></i>M2 — Stocker sans perte ni doublon</a>
+      <a href="m3-lag.html" style="--c:var(--red)"><i></i>M3 — Le lag et plusieurs consumers</a>
+      <a href="live.html" class="actif" style="--c:#14b8a6"><i></i>A3 — live.py, le backend de l'interface</a>
+      <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
+      <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+    </div>
+  </div>
+</nav>
+
+<main class="page">
+  <div class="hero">
+    <span class="surtitre" style="--c:#c8f3ec">📡 A3 · 19/12</span>
+    <h1>live.py : le backend de l'interface</h1>
+    <p>Il lit le topic, <b>compte</b> au lieu de tout transférer, mesure le lag de <code>g_stockage</code>, et envoie au navigateur
+      <b>une photo par seconde</b>. C'est la base de tout ce que l'interface affichera et déclenchera ensuite.</p>
+  </div>
+
+  <div class="alerte" style="--c:var(--teal)"><b>Clique sur n'importe quelle case</b> du schéma pour voir le vrai code (lignes numérotées, parties importantes surlignées).
+    Les extraits sont <b>copiés automatiquement</b> depuis <code>live.py</code> : ils sont toujours à jour.</div>
+
+  <!-- ===================== SCHÉMA ===================== -->
+  <h2>1 · La vue d'ensemble</h2>
+  <div class="schema-live" id="sch">
+    <div class="voie" style="grid-column:2;--c:#f97316"><span>🧵 thread Kafka (bloquant)</span></div>
+    <div class="voie" style="grid-column:4;--c:#0ea5e9"><span>⚡ thread principal : boucle asyncio</span></div>
+
+    <div class="nd ext" id="n-topic" style="grid-column:1;grid-row:1;--c:#10b981" onclick="ouvrir('t-topic')"><span class="r">Kafka</span><b>le topic</b><small>bluesky.jetstream.v1, ~450 msg/s</small></div>
+    <div class="nd ext" id="n-admin" style="grid-column:1;grid-row:3;--c:#10b981" onclick="ouvrir('t-admin')"><span class="r">Kafka</span><b>le broker</b><small>commits de g_stockage, fin des partitions</small></div>
+
+    <div class="nd" id="n-lire" style="grid-column:2;grid-row:1;--c:#f97316" onclick="ouvrir('t-lire')"><span class="r">la boucle</span><b>lire_kafka()</b><small>poll → catégorie → compteurs</small></div>
+    <div class="nd" id="n-cat" style="grid-column:2;grid-row:2;--c:#f97316" onclick="ouvrir('t-cat')"><span class="r">ranger</span><b>categorie()</b><small>« app.bsky.feed.like.create » → like</small></div>
+    <div class="nd" id="n-lag" style="grid-column:2;grid-row:3;--c:#f97316" onclick="ouvrir('t-lag')"><span class="r">toutes les 2 s</span><b>mesurer_lag()</b><small>tout via l'AdminClient</small></div>
+
+    <div class="nd partage" id="n-stats" style="grid-column:3;grid-row:1 / 4;--c:#8b5cf6" onclick="ouvrir('t-stats')"><span class="r">partagé · verrou 🔒</span><b>stats</b><small>total, par type, par partition, derniers événements, lag<br><br>écrit par le thread Kafka, lu par la boucle asyncio</small></div>
+
+    <div class="nd" id="n-life" style="grid-column:4;grid-row:2;--c:#0ea5e9" onclick="ouvrir('t-life')"><span class="r">démarrage / arrêt</span><b>lifespan()</b><small>lance emetteur et le thread Kafka</small></div>
+    <div class="nd" id="n-emet" style="grid-column:4;grid-row:1;--c:#0ea5e9" onclick="ouvrir('t-emet')"><span class="r">1 fois / seconde</span><b>emetteur()</b><small>photo() → tick JSON → chaque onglet</small></div>
+    <div class="nd" id="n-conn" style="grid-column:4;grid-row:3;--c:#0ea5e9" onclick="ouvrir('t-conn')"><span class="r">1 par onglet</span><b>connexion(ws)</b><small>route /ws, garde la liste des onglets</small></div>
+
+    <div class="nd ext" id="n-ui" style="grid-column:5;grid-row:1 / 3;--c:#ec4899" onclick="ouvrir('t-ui')"><span class="r">navigateur</span><b>l'interface React</b><small>127.0.0.1:5173<br>useLive() garde 90 s d'historique et redessine les panneaux</small></div>
+    <svg class="fl" id="sch-svg"></svg>
+  </div>
+
+  <h3 style="font-family:var(--titre);margin-top:24px">🎬 La vie d'une seconde</h3>
+  <div class="commandes" id="cmd">
+    <button data-a="prec">◀ Précédent</button>
+    <button data-a="suiv">Étape suivante ▶</button>
+    <button data-a="auto">▶▶ Lecture auto</button>
+    <button data-a="zero">↺ Tout afficher</button>
+    <span class="compteur"></span>
+  </div>
+  <div class="explication" id="expl"></div>
+
+  <!-- ===================== DIFFÉRENCES ===================== -->
+  <section class="section jaune">
+    <h2>2 · Ce qui change par rapport à api.py</h2>
+    <table>
+      <tr><th></th><th>api.py (A2, version pédagogique)</th><th>live.py (A3)</th></tr>
+      <tr><td>Un message reçu</td><td>déposé dans une file → envoyé tel quel</td><td><b>+1 dans des compteurs</b> → le message n'est pas envoyé</td></tr>
+      <tr><td>Entre les deux threads</td><td>file asyncio + <code>call_soon_threadsafe</code></td><td>l'objet <code>stats</code> + un <b>verrou</b></td></tr>
+      <tr><td>Vers le navigateur</td><td>~450 messages/s</td><td><b>1 tick/s</b> (une photo des compteurs)</td></tr>
+      <tr><td>Groupe Kafka</td><td><code>dashboard</code></td><td><code>dashboard-live</code> (les deux peuvent tourner ensemble)</td></tr>
+      <tr><td>En plus</td><td>—</td><td><code>mesurer_lag()</code> : un <b>AdminClient</b> lit les commits de <code>g_stockage</code></td></tr>
+      <tr><td>Port</td><td>8000</td><td>8001 (Vite relaie <code>/ws</code> vers lui)</td></tr>
+    </table>
+    <div class="alerte" style="--c:var(--orange);margin-top:16px"><b>Pourquoi agréger ?</b> Un graphique n'a pas besoin de 450 mises à jour par seconde : l'œil n'en voit que quelques-unes,
+      et React se redessinerait sans arrêt. Le calcul est fait <b>une fois</b> ici, au lieu d'une fois par onglet.</div>
+  </section>
+
+  <!-- ===================== CARTE DU FICHIER ===================== -->
+  <h2>3 · La carte du fichier (235 lignes)</h2>
+  <p class="note">Clique sur un bloc pour voir son code.</p>
+  <div class="carte-fichier">
+    <div class="bloc-f" onclick="ouvrir('t-entete')"><span class="l">1–31</span><b>Docstring, imports, réglages (TOPIC, GROUPE_SURVEILLE…), onglets, arret</b><span class="t">réglages</span></div>
+    <div class="bloc-f" style="--fond:#fff3e8" onclick="ouvrir('t-cat')"><span class="l">34–43</span><b>categorie()</b> — ranger les types d'événements<span class="t">thread Kafka</span></div>
+    <div class="bloc-f" style="--fond:var(--p-violet)" onclick="ouvrir('t-stats')"><span class="l">46–106</span><b>class Stats</b> — les compteurs, le verrou, fixer_partitions(), ajouter(), photo()<span class="t">partagé</span></div>
+    <div class="bloc-f" style="--fond:#fff3e8" onclick="ouvrir('t-lag')"><span class="l">109–152</span><b>compter_partitions()</b> + <b>mesurer_lag()</b> — tout via l'AdminClient<span class="t">thread Kafka</span></div>
+    <div class="bloc-f" style="--fond:#fff3e8" onclick="ouvrir('t-lire')"><span class="l">156–193</span><b>lire_kafka()</b> — la boucle du thread Kafka<span class="t">thread Kafka</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff" onclick="ouvrir('t-emet')"><span class="l">197–206</span><b>emetteur()</b> — un tick par seconde<span class="t">asyncio</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff" onclick="ouvrir('t-life')"><span class="l">209–220</span><b>lifespan()</b> + <code>app = FastAPI(…)</code><span class="t">asyncio</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff" onclick="ouvrir('t-conn')"><span class="l">223–235</span><b>connexion(ws)</b> — la route /ws<span class="t">asyncio</span></div>
+  </div>
+
+  <!-- ===================== LE TICK ===================== -->
+  <section class="section bleue">
+    <h2>4 · Ce qui part vers le navigateur : le tick</h2>
+    <div class="grille g2">
+      <pre class="json language-json">{
+  "type": "tick",
+  "uptime": 312,
+  "total": 140212,
+  "msg_s": 447,
+  "par_type_s":      {"like": 290, "post": 38, "follow": 61, …},
+  "par_type_total":  {"like": 91120, "post": 11873, …},
+  "par_partition_s": [74, 76, 73, 75, 74, 75],
+  "dernier_offset":  [26274, 23379, 24426, 24803, 24603, 24375],
+  "derniers": [ {"p": 5, "o": 23992, "cat": "post", "op": "create",
+                 "did": "r4wj6nx3", "texte": "Bonjour…"}, … ],
+  "lag": {"groupe": "g_stockage", "etat": "EMPTY", "membres": 0, "total": 5450,
+          "partitions": [{"p": 0, "commit": 25330, "fin": 26275, "lag": 945}, …]}
+}</pre>
+      <table>
+        <tr><th>Champ</th><th>Panneau</th></tr>
+        <tr><td><code>msg_s</code>, <code>total</code></td><td>💓 Pouls (le front garde les 90 dernières valeurs)</td></tr>
+        <tr><td><code>par_type_s</code>, <code>par_type_total</code></td><td>🍩 Types</td></tr>
+        <tr><td><code>par_partition_s</code>, <code>dernier_offset</code></td><td>🧩 Partitions</td></tr>
+        <tr><td><code>lag</code></td><td>⚙️ Salle des machines</td></tr>
+        <tr><td><code>derniers</code></td><td>📜 Flux</td></tr>
+      </table>
+    </div>
+    <p class="note">« _s » = pendant la dernière seconde (remis à zéro à chaque photo). « _total » = depuis le démarrage de live.py.</p>
+  </section>
+
+  <!-- ===================== LANCER ===================== -->
+  <h2>5 · Lancer</h2>
+  <pre class="json language-bash">uvicorn live:app --app-dir bluesky_project/consumers/dashboard --host 127.0.0.1 --port 8001 --timeout-graceful-shutdown 2
+cd bluesky_project/consumers/dashboard/ui &amp;&amp; npm run dev        # → http://127.0.0.1:5173/
+python bluesky_project/producer/producer.py                        # sinon rien ne bouge
+python bluesky_project/consumers/stockage/consumer.py              # pour voir le lag descendre</pre>
+
+  <!-- ===================== LA SUITE ===================== -->
+  <h2>6 · La suite : déclencher des choses depuis l'interface</h2>
+  <div class="grille g2">
+    <div class="clay"><h3>Aujourd'hui : sens unique</h3>Le serveur parle, le navigateur écoute. La ligne 230 <code>await ws.receive_text()</code> reçoit ce que dit l'onglet… et l'ignore.</div>
+    <div class="clay vert"><h3>Demain : des ordres</h3>L'onglet enverra <code>{"action": "ajouter_mot", "mot": "kafka"}</code> ; <code>connexion()</code> lira le message et agira (mettre à jour la liste de veille, lancer le connecteur…).</div>
+  </div>
+  <p class="note" style="margin-top:18px">Pages liées : <a class="lien-btn" style="--c:var(--pink)" href="dashboard-api.html">A2 — api.py</a> · <a class="lien-btn" style="--c:var(--red)" href="m3-lag.html">M3 — le lag</a></p>
+</main>
+
+<!-- ===================== MODALE ===================== -->
+<div class="modale" id="modale" onclick="if(event.target===this)fermer()">
+  <div class="modale-boite" id="m-boite">
+    <button class="fermer" onclick="fermer()">×</button>
+    <div id="m-corps"></div>
+  </div>
+</div>
+
+<!-- ===================== CONTENU DES MODALES ===================== -->
+<template id="t-entete" data-c="#64748b">
+  <h3>Lignes 1–31 : l'en-tête</h3>
+  <p>Les réglages en haut du fichier : changer le groupe surveillé, c'est changer <b>une</b> ligne (27). Le nombre de partitions n'y est pas : on le demande au broker.</p>
+  <pre class="json code-l code-api" data-hl="27,30,31">26|TOPIC = &quot;bluesky.jetstream.v1&quot;
+27|GROUPE_SURVEILLE = &quot;g_stockage&quot;         # le groupe dont on affiche le lag (Salle des machines)
+28|BOOTSTRAP = &quot;localhost:9092&quot;
+29|
+30|onglets: set[WebSocket] = set()
+31|arret = threading.Event()</pre>
+  <p><code>onglets</code> et <code>arret</code> : les mêmes qu'en A2. L'ensemble des onglets ouverts, et le booléen partagé qui arrête le thread Kafka.</p>
+</template>
+
+<template id="t-topic" data-c="#10b981">
+  <h3>Le topic bluesky.jetstream.v1</h3>
+  <p>Rempli par <code>producer.py</code>, ~450 messages/s, 6 partitions, clé <code>did</code>. <code>live.py</code> le lit avec son propre groupe :</p>
+  <pre class="json code-l code-api" data-hl="159,160,161">157|    consumer = Consumer({
+158|        &quot;bootstrap.servers&quot;: BOOTSTRAP,
+159|        &quot;group.id&quot;: &quot;dashboard-live&quot;,
+160|        &quot;auto.offset.reset&quot;: &quot;latest&quot;,      # le direct seulement
+161|        &quot;enable.auto.commit&quot;: False,
+162|    })
+163|    admin = AdminClient({&quot;bootstrap.servers&quot;: BOOTSTRAP})</pre>
+  <p><b>latest</b> : seulement ce qui arrive après le démarrage (c'est un écran de direct). <b>Pas de commit</b> : rien à rattraper. Groupe à lui : il reçoit <b>tout</b>, indépendamment de <code>g_stockage</code> et de <code>dashboard</code>.</p>
+</template>
+
+<template id="t-admin" data-c="#10b981">
+  <h3>Le broker : ce qu'il sait des autres groupes</h3>
+  <p>Le broker garde les commits de chaque groupe dans <code>__consumer_offsets</code>, et connaît la fin de chaque partition.
+    N'importe quel client peut les <b>demander</b> — sans entrer dans le groupe, sans rien modifier. C'est ce que font Kafka UI et <code>kafka-consumer-groups --describe</code>.</p>
+  <pre class="json code-l code-api" data-hl="163,164">163|    admin = AdminClient({&quot;bootstrap.servers&quot;: BOOTSTRAP})
+164|    stats.fixer_partitions(compter_partitions(admin))</pre>
+  <p>Un <b>AdminClient</b> : un client d'administration qui ne lit aucun message. Voir <code>mesurer_lag()</code>.</p>
+</template>
+
+<template id="t-lire" data-c="#f97316">
+  <h3>lire_kafka() : la boucle du thread Kafka</h3>
+  <p>La seule fonction de ce thread. Même boucle qu'en A2, avec deux changements : le lag toutes les 2 s, et <code>stats.ajouter()</code> au lieu de la file.</p>
+  <pre class="json code-l code-api" data-hl="164,170,172,173,174,178,182,187">156|def lire_kafka() -&gt; None:
+157|    consumer = Consumer({
+158|        &quot;bootstrap.servers&quot;: BOOTSTRAP,
+159|        &quot;group.id&quot;: &quot;dashboard-live&quot;,
+160|        &quot;auto.offset.reset&quot;: &quot;latest&quot;,      # le direct seulement
+161|        &quot;enable.auto.commit&quot;: False,
+162|    })
+163|    admin = AdminClient({&quot;bootstrap.servers&quot;: BOOTSTRAP})
+164|    stats.fixer_partitions(compter_partitions(admin))
+165|    consumer.subscribe([TOPIC])
+166|    print(&quot;[kafka] abonné à&quot;, TOPIC)
+167|    prochain_lag = 0.0
+168|    try:
+169|        while not arret.is_set():
+170|            if time.time() &gt;= prochain_lag:               # toutes les 2 s : la Salle des machines
+171|                try:
+172|                    lag = mesurer_lag(admin)
+173|                    with stats.verrou:
+174|                        stats.lag = lag
+175|                except Exception as e:
+176|                    print(&quot;[lag] erreur :&quot;, e)
+177|                prochain_lag = time.time() + 2
+178|            msg = consumer.poll(0.5)
+179|            if msg is None or msg.error():
+180|                continue
+181|            env = json.loads(msg.value())
+182|            cat, op = categorie(env[&quot;event_type&quot;])
+183|            payload = env.get(&quot;payload&quot;, {})
+184|            texte = None
+185|            if cat == &quot;post&quot; and op == &quot;create&quot;:
+186|                texte = (payload.get(&quot;commit&quot;, {}).get(&quot;record&quot;, {}).get(&quot;text&quot;) or &quot;&quot;)[:160]
+187|            stats.ajouter(msg.partition(), msg.offset(), cat, op, {
+188|                &quot;p&quot;: msg.partition(), &quot;o&quot;: msg.offset(), &quot;cat&quot;: cat, &quot;op&quot;: op,
+189|                &quot;type&quot;: env[&quot;event_type&quot;], &quot;did&quot;: (msg.key() or b&quot;&quot;).decode()[-8:], &quot;texte&quot;: texte,
+190|            })
+191|    finally:
+192|        consumer.close()
+193|        print(&quot;[kafka] consumer fermé&quot;)</pre>
+  <h4>Ce qu'il faut voir</h4>
+  <ul>
+    <li><b>164</b> : au démarrage, on demande au broker combien le topic a de partitions, pour préparer une case par partition dans <code>stats</code>.</li>
+    <li><b>170–177</b> : avant chaque poll, « est-ce l'heure de mesurer le lag ? » Pas de deuxième thread pour ça : la mesure prend quelques millisecondes.</li>
+    <li><b>173–174</b> : le lag est rangé dans <code>stats</code> <b>sous le verrou</b>, comme le reste.</li>
+    <li><b>178</b> : <code>poll(0.5)</code> au lieu de 1 s, pour que la mesure du lag ne prenne pas de retard.</li>
+    <li><b>184–186</b> : le texte n'est gardé que pour les créations de posts, coupé à 160 caractères.</li>
+    <li><b>187</b> : le message ne part <b>nulle part</b> : il devient quelques +1.</li>
+  </ul>
+</template>
+
+<template id="t-cat" data-c="#f97316">
+  <h3>categorie() : ranger les types</h3>
+  <p>Bluesky a des dizaines de types (<code>app.bsky.feed.like.create</code>, <code>fm.teal.feed.play.create</code>…). L'écran n'en garde que 7 familles.</p>
+  <pre class="json code-l code-api" data-hl="38,39,40,41,43">34|def categorie(event_type: str) -&gt; tuple[str, str]:
+35|    &quot;&quot;&quot;&#x27;app.bsky.feed.like.create&#x27; → (&#x27;like&#x27;, &#x27;create&#x27;). Les types rares sont regroupés dans &#x27;autre&#x27;.&quot;&quot;&quot;
+36|    if event_type in (&quot;identity&quot;, &quot;account&quot;):
+37|        return &quot;compte&quot;, &quot;update&quot;
+38|    morceaux = event_type.split(&quot;.&quot;)
+39|    op = morceaux[-1]
+40|    nom = morceaux[-2] if len(morceaux) &gt;= 2 else event_type
+41|    if event_type.startswith(&quot;app.bsky.&quot;) and nom in (&quot;like&quot;, &quot;repost&quot;, &quot;post&quot;, &quot;follow&quot;, &quot;block&quot;):
+42|        return nom, op
+43|    return &quot;autre&quot;, op</pre>
+  <table>
+    <tr><th>event_type</th><th>résultat</th></tr>
+    <tr><td><code>app.bsky.feed.like.create</code></td><td>(like, create)</td></tr>
+    <tr><td><code>app.bsky.graph.follow.delete</code></td><td>(follow, delete)</td></tr>
+    <tr><td><code>identity</code></td><td>(compte, update)</td></tr>
+    <tr><td><code>fm.teal.feed.play.create</code></td><td>(autre, create) — pas un type <code>app.bsky.</code></td></tr>
+  </table>
+</template>
+
+<template id="t-stats" data-c="#8b5cf6">
+  <h3>stats : les compteurs partagés, et le verrou</h3>
+  <p>Deux threads touchent cet objet : le thread Kafka <b>écrit</b> ~450 fois/s (<code>ajouter</code>), la boucle asyncio <b>lit et remet à zéro</b> 1 fois/s (<code>photo</code>).</p>
+  <h4>Le problème sans verrou</h4>
+  <pre class="json">fenetre vaut 300
+thread Kafka   : lit 300                         (fenetre += 1 = lire, ajouter, réécrire)
+thread asyncio : photo() envoie 300, remet fenetre à 0
+thread Kafka   : réécrit 300 + 1 = 301           ← la remise à zéro est écrasée</pre>
+  <h4>La solution : <code>with self.verrou:</code> — un seul thread à la fois dans le bloc, l'autre attend</h4>
+  <pre class="json code-l code-api" data-hl="51,54">50|    def __init__(self) -&gt; None:
+51|        self.verrou = threading.Lock()
+52|        self.debut = time.time()
+53|        self.total = 0
+54|        self.fenetre = 0                          # messages depuis le dernier tick
+55|        self.type_fenetre: Counter = Counter()
+56|        self.type_total: Counter = Counter()
+57|        self.op_total: Counter = Counter()
+58|        self.part_fenetre: list[int] = []         # une case par partition, remplies par fixer_partitions()
+59|        self.dernier_offset: list = []
+60|        self.derniers: deque = deque(maxlen=14)   # les derniers événements, pour le panneau Flux
+61|        self.lag: dict = {&quot;groupe&quot;: GROUPE_SURVEILLE, &quot;etat&quot;: &quot;?&quot;, &quot;membres&quot;: 0, &quot;partitions&quot;: [], &quot;total&quot;: None}</pre>
+  <pre class="json code-l code-api" data-hl="65,70,71">63|    def fixer_partitions(self, nb: int) -&gt; None:
+64|        &quot;&quot;&quot;Appelée au démarrage du thread Kafka, une fois le nombre de partitions demandé au broker.&quot;&quot;&quot;
+65|        with self.verrou:
+66|            self.part_fenetre = [0] * nb
+67|            self.dernier_offset = [None] * nb
+68|
+69|    def ajouter(self, p: int, o: int, cat: str, op: str, evt: dict) -&gt; None:
+70|        with self.verrou:
+71|            while p &gt;= len(self.part_fenetre):    # le topic a gagné des partitions depuis le démarrage
+72|                self.part_fenetre.append(0)
+73|                self.dernier_offset.append(None)
+74|            self.total += 1
+75|            self.fenetre += 1
+76|            self.type_fenetre[cat] += 1
+77|            self.type_total[cat] += 1
+78|            self.op_total[op] += 1
+79|            self.part_fenetre[p] += 1
+80|            self.dernier_offset[p] = o
+81|            self.derniers.appendleft(evt)</pre>
+  <pre class="json code-l code-api" data-hl="85,91,100,101,102">83|    def photo(self) -&gt; dict:
+84|        &quot;&quot;&quot;Appelée chaque seconde : copie l&#x27;état, puis remet à zéro les compteurs de fenêtre.&quot;&quot;&quot;
+85|        with self.verrou:
+86|            tick = {
+87|                &quot;type&quot;: &quot;tick&quot;,
+88|                &quot;t&quot;: time.time(),
+89|                &quot;uptime&quot;: round(time.time() - self.debut),
+90|                &quot;total&quot;: self.total,
+91|                &quot;msg_s&quot;: self.fenetre,
+92|                &quot;par_type_s&quot;: dict(self.type_fenetre),
+93|                &quot;par_type_total&quot;: dict(self.type_total),
+94|                &quot;par_op_total&quot;: dict(self.op_total),
+95|                &quot;par_partition_s&quot;: list(self.part_fenetre),
+96|                &quot;dernier_offset&quot;: list(self.dernier_offset),
+97|                &quot;derniers&quot;: list(self.derniers),
+98|                &quot;lag&quot;: self.lag,
+99|            }
+100|            self.fenetre = 0
+101|            self.type_fenetre.clear()
+102|            self.part_fenetre = [0] * len(self.part_fenetre)
+103|            return tick</pre>
+  <ul>
+    <li><b>Copie et remise à zéro dans le même bloc</b> (77–95) : aucun message ne peut se glisser entre les deux.</li>
+    <li><code>Counter</code> : un dictionnaire qui compte (<code>c["like"] += 1</code> marche même si la clé n'existe pas).</li>
+    <li><code>deque(maxlen=14)</code> : une liste qui ne garde que les 14 derniers (le plus ancien sort tout seul).</li>
+    <li>Le bloc est très court : l'attente se compte en microsecondes.</li>
+  </ul>
+  <div class="alerte" style="--c:var(--violet)"><b>api.py n'avait pas besoin de verrou</b> : son thread Kafka ne touchait jamais les données de l'autre thread, il passait par <code>call_soon_threadsafe</code>. Deux solutions, une règle : ne jamais laisser deux threads modifier la même chose en même temps.</div>
+</template>
+
+<template id="t-lag" data-c="#f97316">
+  <h3>mesurer_lag() : le --describe, en code</h3>
+  <p>Même calcul que <code>kafka-consumer-groups --describe</code> et Kafka UI : <b>LAG = fin de la partition − dernier commit du groupe</b>.</p>
+  <pre class="json code-l code-api" data-hl="111,120,121,122,126,128,134,135,146,150,151">109|def compter_partitions(admin: AdminClient) -&gt; int:
+110|    &quot;&quot;&quot;Le nombre de partitions du topic, lu dans les métadonnées du broker (rien d&#x27;écrit en dur).&quot;&quot;&quot;
+111|    return len(admin.list_topics(TOPIC, timeout=5).topics[TOPIC].partitions)
+112|
+113|
+114|def mesurer_lag(admin: AdminClient) -&gt; dict:
+115|    &quot;&quot;&quot;Le lag de GROUPE_SURVEILLE, calculé comme `kafka-consumer-groups --describe` :
+116|    LAG = fin de la partition (high watermark) − dernier offset commité par le groupe.&quot;&quot;&quot;
+117|    tps = [TopicPartition(TOPIC, p) for p in range(compter_partitions(admin))]
+118|
+119|    # 1. Les commits du groupe surveillé (lus dans __consumer_offsets)
+120|    reponse = admin.list_consumer_group_offsets([ConsumerGroupTopicPartitions(GROUPE_SURVEILLE, tps)])
+121|    commits = {}
+122|    for tp in reponse[GROUPE_SURVEILLE].result(timeout=3).topic_partitions:
+123|        commits[tp.partition] = tp.offset                 # -1001 = aucun commit sur cette partition
+124|
+125|    # 2. Le début (low watermark) et la fin (high watermark) de chaque partition
+126|    reponse = admin.list_offsets({tp: OffsetSpec.earliest() for tp in tps}, request_timeout=3)
+127|    debuts = {tp.partition: f.result().offset for tp, f in reponse.items()}
+128|    reponse = admin.list_offsets({tp: OffsetSpec.latest() for tp in tps}, request_timeout=3)
+129|    fins = {tp.partition: f.result().offset for tp, f in reponse.items()}
+130|
+131|    # 3. L&#x27;état du groupe et son nombre de membres
+132|    etat, membres = &quot;INCONNU&quot;, 0
+133|    try:
+134|        d = admin.describe_consumer_groups([GROUPE_SURVEILLE])[GROUPE_SURVEILLE].result(timeout=3)
+135|        etat, membres = d.state.name, len(d.members)      # STABLE, EMPTY, PREPARING_REBALANCING…
+136|    except Exception:
+137|        pass
+138|
+139|    # 4. Le lag de chaque partition
+140|    parts = []
+141|    for tp in tps:
+142|        p = tp.partition
+143|        commit = commits.get(p)            # None si la partition n&#x27;est pas dans la réponse
+144|        if commit is not None and commit &lt; 0:
+145|            commit = None                  # -1001 = jamais commité
+146|        lag = fins[p] - commit if commit is not None else None
+147|        parts.append({&quot;p&quot;: p, &quot;commit&quot;: commit, &quot;fin&quot;: fins[p], &quot;debut&quot;: debuts[p], &quot;lag&quot;: lag})
+148|
+149|    # 5. Le total : la somme des lags connus, ou None si on n&#x27;en connaît aucun
+150|    lags_connus = [x[&quot;lag&quot;] for x in parts if x[&quot;lag&quot;] is not None]
+151|    total = sum(lags_connus) if lags_connus else None
+152|    return {&quot;groupe&quot;: GROUPE_SURVEILLE, &quot;etat&quot;: etat, &quot;membres&quot;: membres, &quot;partitions&quot;: parts, &quot;total&quot;: total}</pre>
+  <ul>
+    <li><b>109–111</b> : <code>compter_partitions()</code> lit le nombre de partitions dans les <b>métadonnées</b> du broker (<code>list_topics</code>). Rien d'écrit en dur.</li>
+    <li><b>120–122</b> : l'AdminClient demande au broker les commits de <code>g_stockage</code>. <code>-1001</code> = « aucun commit ». <code>.result()</code> attend la réponse.</li>
+    <li><b>134–135</b> : l'état du groupe (STABLE, EMPTY…) et son nombre de membres.</li>
+    <li><b>126–129</b> : <code>list_offsets</code> avec <code>OffsetSpec.earliest()</code> / <code>latest()</code> = le début et la fin de chaque partition. L'AdminClient fait tout : la fonction n'a pas besoin du consumer.</li>
+    <li><b>140–147</b> : le lag, ou <code>None</code> si le groupe n'a jamais commité sur cette partition (<code>-1001</code>).</li>
+    <li><b>150–151</b> : le total = la somme des lags connus, ou <code>None</code> si on n'en connaît aucun (pour ne pas afficher un faux 0).</li>
+  </ul>
+</template>
+
+<template id="t-emet" data-c="#0ea5e9">
+  <h3>emetteur() : un tick par seconde</h3>
+  <p>Remplace le <code>diffuseur</code> d'A2 : au lieu d'attendre chaque message dans une file, il se réveille <b>chaque seconde</b>.</p>
+  <pre class="json code-l code-api" data-hl="200,201,204">197|async def emetteur() -&gt; None:
+198|    &quot;&quot;&quot;Toutes les secondes : une photo des compteurs → un message à chaque onglet.&quot;&quot;&quot;
+199|    while True:
+200|        await asyncio.sleep(1)
+201|        texte = json.dumps(stats.photo())
+202|        for ws in list(onglets):
+203|            try:
+204|                await ws.send_text(texte)
+205|            except Exception:
+206|                onglets.discard(ws)</pre>
+  <ul>
+    <li><b>200</b> : <code>await asyncio.sleep(1)</code> rend la main à la boucle pendant 1 s (les onglets restent servis).</li>
+    <li><b>201</b> : la photo (sous le verrou) → du texte JSON, <b>une seule fois</b> pour tous les onglets.</li>
+    <li><b>204</b> : envoi à chaque onglet ; un onglet fermé brutalement est oublié.</li>
+  </ul>
+</template>
+
+<template id="t-life" data-c="#0ea5e9">
+  <h3>lifespan() : démarrage et arrêt</h3>
+  <p>Comme en A2, en plus court : plus de file à créer, plus de <code>loop</code> à passer au thread (il ne touche plus à asyncio).</p>
+  <pre class="json code-l code-api" data-hl="211,212,213,214,215">209|@asynccontextmanager
+210|async def lifespan(app: FastAPI):
+211|    tache = asyncio.create_task(emetteur())
+212|    thread = threading.Thread(target=lire_kafka, name=&quot;kafka&quot;, daemon=True)
+213|    thread.start()
+214|    yield
+215|    arret.set()
+216|    thread.join(timeout=5)
+217|    tache.cancel()
+218|
+219|
+220|app = FastAPI(lifespan=lifespan)</pre>
+  <p>Avant <code>yield</code> : lancer <code>emetteur</code> (tâche asyncio) et le thread Kafka. Après <code>yield</code> (Ctrl+C) : <code>arret.set()</code>, attendre que le consumer soit fermé, annuler la tâche.</p>
+</template>
+
+<template id="t-conn" data-c="#0ea5e9">
+  <h3>connexion(ws) : un appel par onglet</h3>
+  <pre class="json code-l code-api" data-hl="225,226,230">223|@app.websocket(&quot;/ws&quot;)
+224|async def connexion(ws: WebSocket) -&gt; None:
+225|    await ws.accept()
+226|    onglets.add(ws)
+227|    print(f&quot;[ws] onglet connecté ({len(onglets)})&quot;)
+228|    try:
+229|        while True:
+230|            await ws.receive_text()
+231|    except WebSocketDisconnect:
+232|        pass
+233|    finally:
+234|        onglets.discard(ws)
+235|        print(f&quot;[ws] onglet fermé ({len(onglets)})&quot;)</pre>
+  <p><b>230</b> : aujourd'hui, ce que dit l'onglet est reçu… et ignoré. C'est <b>ici</b> qu'on branchera les ordres venus de l'interface (ajouter un mot à la veille, lancer le connecteur).</p>
+</template>
+
+<template id="t-ui" data-c="#ec4899">
+  <h3>L'interface React (consumers/dashboard/ui/)</h3>
+  <p>Vite sert l'app sur <code>127.0.0.1:5173</code> et <b>relaie</b> <code>/ws</code> vers <code>live.py</code> (port 8001) : <code>vite.config.ts</code>, <code>proxy</code>.</p>
+  <pre class="json language-javascript">// src/useLive.ts — à chaque tick reçu
+ws.onmessage = ev => {
+  const tick = JSON.parse(ev.data)
+  setEtat(e => ({
+    tick,
+    debit:    [...e.debit,    { t: tick.t, v: tick.msg_s }].slice(-90),   // 90 s de courbe
+    lagHisto: [...e.lagHisto, { t: tick.t, parts: tick.lag.partitions.map(p => p.lag) }].slice(-90),
+  }))
+}
+ws.onclose = () => setTimeout(ouvrir, 2000)   // live.py redémarre ? on se reconnecte</pre>
+  <p><b>L'historique est côté navigateur</b> : live.py n'envoie que l'instant présent, c'est <code>useLive()</code> qui empile les 90 dernières secondes pour les courbes. Recharger la page = courbes vides.</p>
+</template>
+
+<script>
+  document.addEventListener("click", e => { const dd = document.getElementById("dd"); if (!dd.contains(e.target)) dd.classList.remove("open"); });
+  document.querySelectorAll('main pre[class*="language-"]').forEach(el => hljs.highlightElement(el));
+
+  /* ---------- modales ---------- */
+  function rendreCode(racine) {
+    racine.querySelectorAll("pre.code-api").forEach(pre => {
+      const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+      pre.innerHTML = pre.textContent.split("\n").map(l => {
+        const m = l.match(/^(\d+)\|(.*)$/);
+        if (!m) return "";
+        const n = +m[1], c = hljs.highlight(m[2], {language: "python", ignoreIllegals: true}).value;
+        return `<span class="ln${hl.has(n) ? " hl" : ""}"><span class="num-l">${n}</span><span>${c || " "}</span></span>`;
+      }).join("");
+      pre.classList.add("hljs");
+    });
+  }
+  function ouvrir(id) {
+    const t = document.querySelector(`template#${id}`);
+    if (!t) return;
+    const corps = document.getElementById("m-corps");
+    corps.innerHTML = t.innerHTML;
+    rendreCode(corps);
+    corps.querySelectorAll('pre[class*="language-"]').forEach(el => hljs.highlightElement(el));
+    document.getElementById("m-boite").style.setProperty("--c", t.dataset.c || "var(--violet)");
+    document.getElementById("modale").classList.add("ouverte");
+    document.getElementById("modale").scrollTop = 0;
+  }
+  function fermer() { document.getElementById("modale").classList.remove("ouverte"); }
+  document.addEventListener("keydown", e => { if (e.key === "Escape") fermer(); });
+
+  /* ---------- les flèches du schéma ---------- */
+  const FL = [
+    ["n-topic","n-lire","poll()","#10b981","s1"],
+    ["n-lire","n-cat","categorie()","#f97316","s2"],
+    ["n-lire","n-stats","ajouter() 🔒","#f97316","s3"],
+    ["n-admin","n-lag","commits + watermarks","#10b981","s4"],
+    ["n-lag","n-stats","stats.lag 🔒","#f97316","s4"],
+    ["n-stats","n-emet","photo() 🔒 1/s","#8b5cf6","s5"],
+    ["n-emet","n-ui","tick JSON","#0ea5e9","s6"],
+    ["n-ui","n-conn","ouvre /ws","#ec4899","s7"],
+    ["n-life","n-emet","create_task","#0ea5e9","s0"],
+  ];
+  let actifs = null;
+  function fleches() {
+    const box = document.getElementById("sch"), svg = document.getElementById("sch-svg"), o = box.getBoundingClientRect();
+    const r = id => { const b = document.getElementById(id).getBoundingClientRect();
+      return {l:b.left-o.left, r:b.right-o.left, t:b.top-o.top, b:b.bottom-o.top, cx:(b.left+b.right)/2-o.left, cy:(b.top+b.bottom)/2-o.top}; };
+    const borne = (v, a, b) => Math.max(a, Math.min(b, v));
+    let h = "";
+    for (const [de, vers, lbl, c, etape] of FL) {
+      const a = r(de), b = r(vers);
+      let d;
+      if (Math.abs(a.cx - b.cx) < 20) {          // même colonne : flèche verticale
+        const desc = a.cy < b.cy, sy = desc ? a.b : a.t, ey = desc ? b.t : b.b;
+        d = `M${a.cx},${sy} L${b.cx},${ey}`;
+        h += `<path d="${d}" stroke="${c}" class="${actifs && actifs.includes(etape) ? "on" : ""}" marker-end="url(#pt-${c.slice(1)})"/>`;
+        h += `<text x="${a.cx + 8}" y="${(sy + ey) / 2 + 4}" fill="${c}">${lbl}</text>`;
+        continue;
+      }
+      const droite = a.cx < b.cx, sx = droite ? a.r : a.l, ex = droite ? b.l : b.r;
+      const sy = borne(b.cy, a.t + 18, a.b - 18), ey = borne(sy, b.t + 18, b.b - 18), k = (ex - sx) * .5;
+      d = `M${sx},${sy} C${sx + k},${sy} ${ex - k},${ey} ${ex},${ey}`;
+      h += `<path d="${d}" stroke="${c}" class="${actifs && actifs.includes(etape) ? "on" : ""}" marker-end="url(#pt-${c.slice(1)})"/>`;
+      h += `<text x="${(sx + ex) / 2}" y="${(sy + ey) / 2 - 7}" text-anchor="middle" fill="${c}">${lbl}</text>`;
+    }
+    const couleurs = [...new Set(FL.map(f => f[3]))];
+    const defs = couleurs.map(c => `<marker id="pt-${c.slice(1)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`).join("");
+    svg.innerHTML = `<defs>${defs}</defs>` + h;
+  }
+  new ResizeObserver(fleches).observe(document.getElementById("sch"));
+  window.addEventListener("load", fleches);
+
+  /* ---------- « la vie d'une seconde » pas à pas ---------- */
+  const ETAPES = [
+    {n: null, e: null, t: "Toutes les cases et flèches. Lance l'animation pour suivre une seconde dans la vie de <code>live.py</code>, ou clique sur une case pour son code."},
+    {n: ["n-life","n-lire"], e: [], t: "<b>Démarrage, 1/2</b> : <code>lifespan()</code> exécute ses lignes dans l'ordre. Ligne 211, <code>create_task(emetteur())</code> <b>inscrit</b> emetteur sans le lancer. Ligne 213, <code>thread.start()</code> : le thread Kafka <b>démarre tout de suite</b>, <code>lire_kafka()</code> commence. C'est un vrai thread, il n'attend pas la boucle."},
+    {n: ["n-life","n-emet"], e: ["s0"], t: "<b>Démarrage, 2/2</b> : ligne 214, <code>yield</code>. lifespan se met en pause, la boucle asyncio reprend la main… et exécute enfin <code>emetteur()</code>, inscrit plus tôt. Sa 1re ligne : <code>await asyncio.sleep(1)</code>. Vu de loin, les deux semblent démarrer ensemble ; en réalité le thread Kafka part un instant avant."},
+    {n: ["n-ui","n-conn"], e: ["s7"], t: "<b>Un onglet s'ouvre</b> : le navigateur ouvre <code>/ws</code> → FastAPI appelle <code>connexion(ws)</code>, qui range l'onglet dans <code>onglets</code>. Il recevra les prochains ticks."},
+    {n: ["n-topic","n-lire"], e: ["s1"], t: "<b>Un message arrive</b> : le thread Kafka le reçoit par <code>poll()</code> (bloquant, d'où son thread à lui)."},
+    {n: ["n-lire","n-cat"], e: ["s2"], t: "<b>On le range</b> : <code>categorie(\"app.bsky.feed.like.create\")</code> → <code>(\"like\", \"create\")</code>."},
+    {n: ["n-lire","n-stats"], e: ["s3"], t: "<b>On compte</b> : <code>stats.ajouter()</code> prend le verrou 🔒, fait quelques +1 (total, like, P3…), garde l'événement dans les 14 derniers, rend le verrou. <b>Le message ne va pas plus loin.</b> Et ainsi ~450 fois pendant la seconde."},
+    {n: ["n-admin","n-lag","n-stats"], e: ["s4"], t: "<b>Toutes les 2 s</b> : <code>mesurer_lag()</code> demande au broker les commits de <code>g_stockage</code> et la fin de chaque partition, calcule le lag, le range dans <code>stats</code> (sous le verrou)."},
+    {n: ["n-stats","n-emet"], e: ["s5"], t: "<b>La seconde est écoulée</b> : <code>emetteur()</code> se réveille, <code>stats.photo()</code> copie tout <b>et</b> remet les compteurs « _s » à zéro, dans le même bloc verrouillé."},
+    {n: ["n-emet","n-ui"], e: ["s6"], t: "<b>Un seul message</b> part : le tick JSON, envoyé à chaque onglet. Le navigateur l'ajoute à son historique de 90 s et redessine les panneaux. Puis tout recommence."},
+  ];
+  (() => {
+    let i = 0, minuteur = null;
+    const cmd = document.getElementById("cmd"), b = a => cmd.querySelector(`[data-a="${a}"]`);
+    function maj() {
+      const e = ETAPES[i];
+      actifs = e.e;
+      document.getElementById("sch").classList.toggle("pas", !!e.n);
+      document.querySelectorAll("#sch .nd").forEach(n => n.classList.toggle("actif", !!e.n && e.n.includes(n.id)));
+      document.getElementById("expl").innerHTML = e.t;
+      cmd.querySelector(".compteur").textContent = `étape ${i} / ${ETAPES.length - 1}`;
+      b("prec").disabled = i === 0; b("suiv").disabled = i === ETAPES.length - 1;
+      fleches();
+    }
+    const stop = () => { clearInterval(minuteur); minuteur = null; b("auto").classList.remove("on"); };
+    b("prec").onclick = () => { stop(); i = Math.max(0, i - 1); maj(); };
+    b("suiv").onclick = () => { stop(); i = Math.min(ETAPES.length - 1, i + 1); maj(); };
+    b("zero").onclick = () => { stop(); i = 0; maj(); };
+    b("auto").onclick = () => {
+      if (minuteur) return stop();
+      if (i === ETAPES.length - 1) i = 0;
+      b("auto").classList.add("on");
+      minuteur = setInterval(() => { if (i >= ETAPES.length - 1) return stop(); i++; maj(); }, 2600);
+    };
+    maj();
+  })();
+</script>
+</body>
+</html>

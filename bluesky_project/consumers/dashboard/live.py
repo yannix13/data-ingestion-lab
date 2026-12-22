@@ -20,11 +20,10 @@ from collections import Counter, deque
 from contextlib import asynccontextmanager
 
 from confluent_kafka import Consumer, TopicPartition, ConsumerGroupTopicPartitions
-from confluent_kafka.admin import AdminClient
+from confluent_kafka.admin import AdminClient, OffsetSpec
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 TOPIC = "bluesky.jetstream.v1"
-NB_PARTITIONS = 6
 GROUPE_SURVEILLE = "g_stockage"         # le groupe dont on affiche le lag (Salle des machines)
 BOOTSTRAP = "localhost:9092"
 
@@ -56,13 +55,22 @@ class Stats:
         self.type_fenetre: Counter = Counter()
         self.type_total: Counter = Counter()
         self.op_total: Counter = Counter()
-        self.part_fenetre = [0] * NB_PARTITIONS
-        self.dernier_offset = [None] * NB_PARTITIONS
+        self.part_fenetre: list[int] = []         # une case par partition, remplies par fixer_partitions()
+        self.dernier_offset: list = []
         self.derniers: deque = deque(maxlen=14)   # les derniers événements, pour le panneau Flux
         self.lag: dict = {"groupe": GROUPE_SURVEILLE, "etat": "?", "membres": 0, "partitions": [], "total": None}
 
+    def fixer_partitions(self, nb: int) -> None:
+        """Appelée au démarrage du thread Kafka, une fois le nombre de partitions demandé au broker."""
+        with self.verrou:
+            self.part_fenetre = [0] * nb
+            self.dernier_offset = [None] * nb
+
     def ajouter(self, p: int, o: int, cat: str, op: str, evt: dict) -> None:
         with self.verrou:
+            while p >= len(self.part_fenetre):    # le topic a gagné des partitions depuis le démarrage
+                self.part_fenetre.append(0)
+                self.dernier_offset.append(None)
             self.total += 1
             self.fenetre += 1
             self.type_fenetre[cat] += 1
@@ -91,34 +99,56 @@ class Stats:
             }
             self.fenetre = 0
             self.type_fenetre.clear()
-            self.part_fenetre = [0] * NB_PARTITIONS
+            self.part_fenetre = [0] * len(self.part_fenetre)
             return tick
 
 
 stats = Stats()
 
 
-def mesurer_lag(consumer: Consumer, admin: AdminClient) -> dict:
+def compter_partitions(admin: AdminClient) -> int:
+    """Le nombre de partitions du topic, lu dans les métadonnées du broker (rien d'écrit en dur)."""
+    return len(admin.list_topics(TOPIC, timeout=5).topics[TOPIC].partitions)
+
+
+def mesurer_lag(admin: AdminClient) -> dict:
     """Le lag de GROUPE_SURVEILLE, calculé comme `kafka-consumer-groups --describe` :
     LAG = fin de la partition (high watermark) − dernier offset commité par le groupe."""
-    tps = [TopicPartition(TOPIC, p) for p in range(NB_PARTITIONS)]
+    tps = [TopicPartition(TOPIC, p) for p in range(compter_partitions(admin))]
+
+    # 1. Les commits du groupe surveillé (lus dans __consumer_offsets)
+    reponse = admin.list_consumer_group_offsets([ConsumerGroupTopicPartitions(GROUPE_SURVEILLE, tps)])
     commits = {}
-    f = admin.list_consumer_group_offsets([ConsumerGroupTopicPartitions(GROUPE_SURVEILLE, tps)])
-    for tp in f[GROUPE_SURVEILLE].result(timeout=3).topic_partitions:
+    for tp in reponse[GROUPE_SURVEILLE].result(timeout=3).topic_partitions:
         commits[tp.partition] = tp.offset                 # -1001 = aucun commit sur cette partition
+
+    # 2. Le début (low watermark) et la fin (high watermark) de chaque partition
+    reponse = admin.list_offsets({tp: OffsetSpec.earliest() for tp in tps}, request_timeout=3)
+    debuts = {tp.partition: f.result().offset for tp, f in reponse.items()}
+    reponse = admin.list_offsets({tp: OffsetSpec.latest() for tp in tps}, request_timeout=3)
+    fins = {tp.partition: f.result().offset for tp, f in reponse.items()}
+
+    # 3. L'état du groupe et son nombre de membres
     etat, membres = "INCONNU", 0
     try:
         d = admin.describe_consumer_groups([GROUPE_SURVEILLE])[GROUPE_SURVEILLE].result(timeout=3)
         etat, membres = d.state.name, len(d.members)      # STABLE, EMPTY, PREPARING_REBALANCING…
     except Exception:
         pass
+
+    # 4. Le lag de chaque partition
     parts = []
-    for p in range(NB_PARTITIONS):
-        bas, haut = consumer.get_watermark_offsets(TopicPartition(TOPIC, p), timeout=2, cached=False)
-        c = commits.get(p, -1001)
-        parts.append({"p": p, "commit": c if c >= 0 else None, "fin": haut, "debut": bas,
-                      "lag": (haut - c) if c >= 0 else None})
-    total = sum(x["lag"] for x in parts if x["lag"] is not None) if any(x["lag"] is not None for x in parts) else None
+    for tp in tps:
+        p = tp.partition
+        commit = commits.get(p)            # None si la partition n'est pas dans la réponse
+        if commit is not None and commit < 0:
+            commit = None                  # -1001 = jamais commité
+        lag = fins[p] - commit if commit is not None else None
+        parts.append({"p": p, "commit": commit, "fin": fins[p], "debut": debuts[p], "lag": lag})
+
+    # 5. Le total : la somme des lags connus, ou None si on n'en connaît aucun
+    lags_connus = [x["lag"] for x in parts if x["lag"] is not None]
+    total = sum(lags_connus) if lags_connus else None
     return {"groupe": GROUPE_SURVEILLE, "etat": etat, "membres": membres, "partitions": parts, "total": total}
 
 
@@ -131,6 +161,7 @@ def lire_kafka() -> None:
         "enable.auto.commit": False,
     })
     admin = AdminClient({"bootstrap.servers": BOOTSTRAP})
+    stats.fixer_partitions(compter_partitions(admin))
     consumer.subscribe([TOPIC])
     print("[kafka] abonné à", TOPIC)
     prochain_lag = 0.0
@@ -138,7 +169,7 @@ def lire_kafka() -> None:
         while not arret.is_set():
             if time.time() >= prochain_lag:               # toutes les 2 s : la Salle des machines
                 try:
-                    lag = mesurer_lag(consumer, admin)
+                    lag = mesurer_lag(admin)
                     with stats.verrou:
                         stats.lag = lag
                 except Exception as e:
