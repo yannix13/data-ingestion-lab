@@ -39,6 +39,29 @@
   .commandes .compteur{font-family:var(--titre);color:var(--muted);margin-left:auto}
   .explication{border:2px dashed var(--encre);border-radius:16px;padding:10px 14px;background:#fff;min-height:54px}
 
+  /* ---------- processus / threads ---------- */
+  .proc{border:3px solid var(--encre);border-radius:26px;padding:30px 18px 18px;position:relative;background:#fff;margin-top:20px}
+  .etiq{position:absolute;top:-15px;left:18px;background:var(--encre);color:#fff;border-radius:99px;padding:2px 14px;font:600 .85rem var(--titre);white-space:nowrap}
+  .memoire{border:3px double var(--encre);background:var(--p-violet);border-radius:16px;padding:8px 14px;margin-bottom:22px;cursor:pointer}
+  .threads{display:grid;grid-template-columns:1fr 1fr 210px;gap:22px}
+  .th{border:3px dashed var(--c);border-radius:22px;padding:26px 12px 12px;position:relative;background:color-mix(in srgb,var(--c) 7%,transparent)}
+  .th > .etiq{background:var(--c)}
+  .th.gris{--c:#94a3b8;opacity:.85}
+  .tache{border:2px solid var(--encre);border-radius:14px;background:#fff;padding:8px 10px;margin-top:10px;cursor:pointer;box-shadow:3px 3px 0 var(--encre)}
+  .tache:hover{transform:translate(-1px,-1px)}
+  .tache .r{display:block;font:800 .66rem var(--titre);text-transform:uppercase;letter-spacing:.06em;color:var(--c)}
+  .tache ul{margin:4px 0 0;padding-left:18px;font-size:.86rem}
+  .tache .boucle{border-left:4px solid var(--c);padding-left:8px;margin-top:6px}
+  .dehors{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+  .dehors div{border:2px solid var(--encre);border-radius:12px;padding:6px 12px;background:var(--p-jaune);font-size:.88rem}
+  @media (max-width:1000px){.threads{grid-template-columns:1fr}}
+  table.chrono td{vertical-align:top;transition:opacity .25s,background .25s}
+  table.chrono tr.futur td{opacity:.15}
+  table.chrono tr.courant td{background:#ffe4d6}
+  table.chrono td:first-child{white-space:nowrap;font-weight:700;font-family:var(--titre)}
+  /* lignes remises à zéro à chaque photo */
+  tr.raz td{background:#dbeafe}
+  .raz-legende{display:inline-block;background:#dbeafe;border:1.5px solid var(--encre);border-radius:6px;padding:0 8px}
   /* ---------- extraits de code (lignes numérotées, surlignées) ---------- */
   pre.code-api .ln.hl{background:rgba(249,115,22,.28);box-shadow:inset 4px 0 0 #f97316}
   pre.code-api .ln.hl .num-l{color:#fdba74}
@@ -148,6 +171,65 @@
     <div class="bloc-f" style="--fond:#e6f5ff" onclick="ouvrir('t-conn')"><span class="l">223–235</span><b>connexion(ws)</b> — la route /ws<span class="t">asyncio</span></div>
   </div>
 
+  <!-- ===================== PROCESSUS / THREADS ===================== -->
+  <h2>3 bis · Qui tourne où : le processus et ses threads</h2>
+  <p>La carte du dessus range le code <b>par lignes</b>. Ici, on le range <b>par fil d'exécution</b> : qui exécute quoi, et qui contient quoi.
+    Un <b>processus</b> = un programme lancé, avec sa propre mémoire. Un <b>thread</b> = un fil d'exécution <b>à l'intérieur</b> d'un processus ; les threads d'un même processus <b>partagent la mémoire</b>.
+    Une fonction n'appartient à aucun thread : elle tourne dans le thread <b>de celui qui l'appelle</b>.</p>
+
+  <h3>Ce que chacun englobe</h3>
+  <div class="proc">
+    <span class="etiq">⚙️ PROCESSUS · uvicorn live:app · port 8001</span>
+    <div class="memoire" onclick="ouvrir('t-stats')"><b>Mémoire partagée</b> (visible par tous les threads) : <code>stats</code> 🔒 · <code>onglets</code> · <code>arret</code>
+      <small style="display:block;color:var(--muted)">créés une seule fois à l'import du fichier (lignes 30, 31, 106). Seul <code>stats</code> est touché par les deux threads, d'où le verrou.</small></div>
+    <div class="threads">
+      <div class="th" style="--c:#0ea5e9">
+        <span class="etiq">🧵 Thread principal · boucle asyncio</span>
+        <div class="tache" style="--c:#0ea5e9" onclick="ouvrir('t-life')"><span class="r">au démarrage et à l'arrêt</span><b>lifespan()</b> 209–217
+          <ul><li><code>create_task(emetteur())</code> 211</li><li><code>thread.start()</code> 213 → fait naître le thread Kafka</li><li><code>yield</code> 214 · à l'arrêt : <code>arret.set()</code>, <code>join</code>, <code>cancel</code></li></ul></div>
+        <div class="tache" style="--c:#0ea5e9" onclick="ouvrir('t-emet')"><span class="r">tâche · 1 seule</span><b>emetteur()</b> 197–206
+          <div class="boucle">boucle, 1 fois/s :<ul><li><code>asyncio.sleep(1)</code> 200</li><li><code>stats.photo()</code> 🔒 201</li><li><code>send_text</code> à chaque onglet 204</li></ul></div></div>
+        <div class="tache" style="--c:#0ea5e9" onclick="ouvrir('t-conn')"><span class="r">tâche · 1 par onglet ouvert</span><b>connexion(ws)</b> 223–235
+          <ul><li>range l'onglet dans <code>onglets</code></li><li>attend ce que dit l'onglet (230), sans rien bloquer</li></ul></div>
+      </div>
+      <div class="th" style="--c:#f97316">
+        <span class="etiq">🧵 Thread « kafka » · lire_kafka()</span>
+        <div class="tache" style="--c:#f97316" onclick="ouvrir('t-lire')"><span class="r">une seule fois</span><b>préparation</b> 157–165
+          <ul><li><code>Consumer</code>, <code>AdminClient</code></li><li><code>compter_partitions()</code> → <code>stats.fixer_partitions()</code> 🔒 164</li><li><code>subscribe</code> 165</li></ul></div>
+        <div class="tache" style="--c:#f97316" onclick="ouvrir('t-lire')"><span class="r">boucle while, jusqu'à l'arrêt</span><b>la boucle</b> 169–190
+          <div class="boucle"><ul><li>toutes les 2 s : <code>mesurer_lag()</code> → <code>stats.lag</code> 🔒 172–174</li><li><code>poll(0.5)</code> 178</li><li><code>categorie()</code> 182</li><li><code>stats.ajouter()</code> 🔒 187</li></ul></div></div>
+        <div class="tache" style="--c:#f97316" onclick="ouvrir('t-lire')"><span class="r">à la sortie</span><b>consumer.close()</b> 192 → le thread meurt</div>
+      </div>
+      <div class="th gris">
+        <span class="etiq">🧵 Threads internes</span>
+        <div class="tache" style="--c:#64748b;cursor:default"><span class="r">librdkafka (en C)</span><b>invisibles dans live.py</b>
+          <ul><li>lancés par <code>Consumer(...)</code></li><li>vont chercher les messages au broker par le réseau</li><li>les mettent dans une file en mémoire</li><li><code>poll()</code> ne fait que <b>prendre</b> dans cette file</li></ul></div>
+      </div>
+    </div>
+  </div>
+  <p class="note">Hors du processus, chacun dans le sien (sa propre mémoire, aucun accès à <code>stats</code>) :</p>
+  <div class="dehors">
+    <div>🐳 le broker Kafka (conteneur Docker)</div><div>📤 <code>producer.py</code></div><div>💾 <code>consumer.py</code> (groupe g_stockage)</div><div>⚡ Vite (port 5173)</div><div>🌐 le navigateur</div>
+  </div>
+
+  <h3>L'enchaînement dans le temps</h3>
+  <div class="commandes" id="cmd-chrono">
+    <button data-a="prec">◀ Précédent</button><button data-a="suiv">Suivant ▶</button><button data-a="tout">Tout afficher</button><button data-a="zero">↺ Recommencer</button>
+    <span class="compteur"></span>
+  </div>
+  <table class="chrono" id="chrono">
+    <tr><th>Quand</th><th>🧵 Thread principal (asyncio)</th><th>🧵 Thread « kafka »</th><th>🧵 librdkafka</th></tr>
+    <tr><td>① Lancement</td><td>uvicorn importe <code>live.py</code> de haut en bas : <code>stats = Stats()</code> (106), <code>app = FastAPI(...)</code> (220). <b>C'est le seul thread.</b></td><td>— n'existe pas</td><td>— n'existe pas</td></tr>
+    <tr><td>② lifespan, début</td><td><code>create_task(emetteur())</code> (211) : emetteur est <b>inscrit</b>, pas lancé.</td><td>— n'existe pas</td><td>—</td></tr>
+    <tr><td>③ thread.start()</td><td>ligne 213 : fait naître l'autre thread, puis continue tout de suite.</td><td><b>naît</b> : <code>lire_kafka()</code> commence. <code>Consumer(...)</code>, <code>AdminClient(...)</code>.</td><td><b>naissent</b> avec le Consumer.</td></tr>
+    <tr><td>④ yield</td><td>ligne 214 : lifespan se met en pause, la boucle reprend la main → emetteur démarre : <code>sleep(1)</code>. uvicorn accepte les connexions.</td><td><code>compter_partitions()</code> → <code>stats.fixer_partitions()</code> 🔒 (164), <code>subscribe</code>.</td><td>se connectent au broker, rejoignent le groupe <code>dashboard-live</code>.</td></tr>
+    <tr><td>⑤ un onglet s'ouvre</td><td>le navigateur ouvre <code>/ws</code> → nouvelle tâche <code>connexion(ws)</code>, l'onglet rejoint <code>onglets</code>.</td><td>1er tour de boucle : <code>mesurer_lag()</code> → <code>stats.lag</code> 🔒.</td><td>remplissent la file de messages.</td></tr>
+    <tr><td>⑥ pendant la seconde</td><td>emetteur <b>dort</b> (<code>sleep</code>) ; la boucle reste libre pour les onglets.</td><td>~450 fois : <code>poll</code> → <code>categorie</code> → <code>stats.ajouter()</code> 🔒. Les compteurs montent.</td><td>continuent de remplir la file.</td></tr>
+    <tr><td>⑦ la seconde est écoulée</td><td>emetteur se réveille : <code>stats.photo()</code> 🔒 (copie + remise à zéro), <code>json.dumps</code>, <code>send_text</code> à chaque onglet.</td><td>si un message arrive pendant la photo : <b>attend</b> à la ligne 70 (<code>with self.verrou</code>) quelques µs, puis continue. Rien n'est perdu.</td><td>continuent.</td></tr>
+    <tr><td>⑧ et ainsi de suite</td><td>⑥ → ⑦ chaque seconde.</td><td>⑥ en continu ; le lag toutes les 2 s.</td><td>en continu.</td></tr>
+    <tr><td>⑨ Ctrl+C</td><td>lifespan reprend <b>après</b> le <code>yield</code> : <code>arret.set()</code> (215), <code>thread.join()</code> (216) attend l'autre thread, <code>tache.cancel()</code> (217) arrête emetteur.</td><td>voit <code>arret</code> levé (ligne 169) → sort de la boucle → <code>consumer.close()</code> (192) → <b>meurt</b>.</td><td>s'arrêtent avec <code>close()</code>.</td></tr>
+  </table>
+
   <!-- ===================== LE TICK ===================== -->
   <section class="section bleue">
     <h2>4 · Ce qui part vers le navigateur : le tick</h2>
@@ -177,6 +259,58 @@
     </div>
     <p class="note">« _s » = pendant la dernière seconde (remis à zéro à chaque photo). « _total » = depuis le démarrage de live.py.</p>
   </section>
+
+  <!-- ===================== LES PROPRIÉTÉS DE STATS ===================== -->
+  <h2>4 bis · Les propriétés de <code>stats</code>, une par une</h2>
+  <p>Deux familles de compteurs. Les <b>« total »</b> comptent <b>depuis le lancement</b> de live.py, jamais remis à zéro.
+    Les <b>« fenetre »</b> comptent <b>depuis la dernière photo</b>, donc pendant la seconde en cours : <code>photo()</code> les remet à zéro chaque seconde.
+    Une <b>fenêtre</b>, en data, c'est une tranche de temps sur laquelle on compte : ici, 1 seconde. <a href="#" onclick="ouvrir('t-stats');return false">Voir le code de la classe</a>.</p>
+
+  <h3>Exemple : 3 messages arrivent dans la même seconde</h3>
+  <p>① un like sur P2 &nbsp; ② un like sur P0 &nbsp; ③ un post sur P2 &nbsp;&nbsp; <span class="raz-legende">fond bleu</span> = remis à zéro à chaque photo</p>
+  <table>
+    <tr><th>Propriété</th><th>Ce qu'elle compte</th><th>Après les 3 messages</th><th>Remise à 0 chaque seconde ?</th></tr>
+    <tr><td><code>total</code></td><td>tous les messages depuis le lancement</td><td><code>3</code></td><td>📌 non, gardé</td></tr>
+    <tr class="raz"><td><code>fenetre</code></td><td>les messages de la seconde en cours</td><td><code>3</code></td><td>🔄 <b>oui</b></td></tr>
+    <tr class="raz"><td><code>type_fenetre</code></td><td>les messages de la seconde, <b>par catégorie</b></td><td><code>{"like": 2, "post": 1}</code></td><td>🔄 <b>oui</b></td></tr>
+    <tr><td><code>type_total</code></td><td>depuis le lancement, par catégorie</td><td><code>{"like": 2, "post": 1}</code></td><td>📌 non, gardé</td></tr>
+    <tr><td><code>op_total</code></td><td>depuis le lancement, par opération (create, delete, update)</td><td><code>{"create": 3}</code></td><td>📌 non, gardé</td></tr>
+    <tr class="raz"><td><code>part_fenetre</code></td><td>les messages de la seconde, <b>par partition</b></td><td><code>[1, 0, 2, 0, 0, 0]</code></td><td>🔄 <b>oui</b></td></tr>
+    <tr><td><code>dernier_offset</code></td><td>le dernier offset vu, par partition</td><td><code>[off, None, off, None, None, None]</code></td><td>📌 non, écrasé au message suivant</td></tr>
+    <tr><td><code>derniers</code></td><td>les 14 derniers événements (les petits dicts <code>evt</code>)</td><td><code>[post, like, like]</code></td><td>📌 non, glisse (le plus ancien sort)</td></tr>
+    <tr><td><code>lag</code></td><td>le dernier résultat de <code>mesurer_lag()</code></td><td>inchangé</td><td>📌 non, remplacé toutes les 2 s</td></tr>
+  </table>
+
+  <h3>Juste après la photo</h3>
+  <div class="grille g2">
+    <div class="clay"><h3>🔄 Remis à zéro</h3><pre class="json">fenetre      = 0
+type_fenetre = {}
+part_fenetre = [0, 0, 0, 0, 0, 0]</pre></div>
+    <div class="clay"><h3>📌 Gardé</h3><pre class="json">total          = 3
+type_total     = {"like": 2, "post": 1}
+op_total       = {"create": 3}
+dernier_offset = [off, None, off, …]
+derniers       = [post, like, like]</pre></div>
+  </div>
+  <p class="note">Au bout de 2 s à 450 messages/s : <code>total = 900</code>, mais <code>fenetre = 450</code>.</p>
+
+  <div class="alerte" style="--c:var(--violet)"><b>Incrémenter, pas remettre à 1.</b> <code>self.type_fenetre["like"] += 1</code> veut dire « lis la valeur, ajoute 1, réécris ».
+    1er like : la clé n'existe pas, un <code>Counter</code> renvoie 0 → <b>1</b>. 2e like : 1 + 1 → <b>2</b>. Un post : <code>"post"</code> passe à 1, <code>"like"</code> ne bouge pas.
+    Avec un dict normal, le 1er like planterait (<code>KeyError</code>, le « undefined index » de PHP).</div>
+
+  <h3>À quoi sert chaque propriété dans l'interface</h3>
+  <table>
+    <tr><th>Propriété de <code>stats</code></th><th>Devient dans le tick</th><th>Panneau</th></tr>
+    <tr class="raz"><td><code>fenetre</code></td><td><code>msg_s</code></td><td>💓 <b>Pouls</b> : la courbe des messages par seconde</td></tr>
+    <tr><td><code>total</code></td><td><code>total</code></td><td>💓 Pouls : le grand compteur</td></tr>
+    <tr class="raz"><td><code>type_fenetre</code></td><td><code>par_type_s</code></td><td>🍩 <b>Types</b> : la répartition de la seconde</td></tr>
+    <tr><td><code>type_total</code></td><td><code>par_type_total</code></td><td>🍩 Types : les cumuls</td></tr>
+    <tr><td><code>op_total</code></td><td><code>par_op_total</code></td><td>create / delete / update cumulés</td></tr>
+    <tr class="raz"><td><code>part_fenetre</code></td><td><code>par_partition_s</code></td><td>🧩 <b>Partitions</b> : la barre de chaque partition</td></tr>
+    <tr><td><code>dernier_offset</code></td><td><code>dernier_offset</code></td><td>🧩 Partitions : l'offset sous chaque barre</td></tr>
+    <tr><td><code>derniers</code></td><td><code>derniers</code></td><td>📜 <b>Flux</b> : la liste défilante</td></tr>
+    <tr><td><code>lag</code></td><td><code>lag</code></td><td>⚙️ <b>Salle des machines</b></td></tr>
+  </table>
 
   <!-- ===================== LANCER ===================== -->
   <h2>5 · Lancer</h2>
@@ -266,7 +400,7 @@ thread Kafka   : réécrit 300 + 1 = 301           ← la remise à zéro est é
   {{CODE 63-81 hl=65,70,71}}
   {{CODE 83-103 hl=85,91,100,101,102}}
   <ul>
-    <li><b>Copie et remise à zéro dans le même bloc</b> (77–95) : aucun message ne peut se glisser entre les deux.</li>
+    <li><b>Copie et remise à zéro dans le même bloc</b> (85–102) : aucun message ne peut se glisser entre les deux.</li>
     <li><code>Counter</code> : un dictionnaire qui compte (<code>c["like"] += 1</code> marche même si la clé n'existe pas).</li>
     <li><code>deque(maxlen=14)</code> : une liste qui ne garde que les 14 derniers (le plus ancien sort tout seul).</li>
     <li>Le bloc est très court : l'attente se compte en microsecondes.</li>
@@ -437,6 +571,22 @@ ws.onclose = () => setTimeout(ouvrir, 2000)   // live.py redémarre ? on se reco
       b("auto").classList.add("on");
       minuteur = setInterval(() => { if (i >= ETAPES.length - 1) return stop(); i++; maj(); }, 2600);
     };
+    maj();
+  })();
+  /* ---------- chronologie des threads ---------- */
+  (() => {
+    const lignes = [...document.querySelectorAll("#chrono tr")].slice(1), cmd = document.getElementById("cmd-chrono");
+    const b = a => cmd.querySelector(`[data-a="${a}"]`);
+    let i = 0;
+    function maj() {
+      lignes.forEach((l, k) => { l.classList.toggle("futur", k > i); l.classList.toggle("courant", k === i && i < lignes.length); });
+      cmd.querySelector(".compteur").textContent = i >= lignes.length ? "tout" : `moment ${i + 1} / ${lignes.length}`;
+      b("prec").disabled = i === 0; b("suiv").disabled = i >= lignes.length - 1;
+    }
+    b("prec").onclick = () => { i = Math.min(i, lignes.length - 1) - 1; if (i < 0) i = 0; maj(); };
+    b("suiv").onclick = () => { i = Math.min(i + 1, lignes.length - 1); maj(); };
+    b("tout").onclick = () => { i = lignes.length; maj(); };
+    b("zero").onclick = () => { i = 0; maj(); };
     maj();
   })();
 </script>

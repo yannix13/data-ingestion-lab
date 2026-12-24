@@ -392,3 +392,12 @@ Prérequis faits (swap + MySQL coupé), repo cloné. Prochaine étape : Étape 1
 - Changer l'environnement d'un service = `docker compose up -d` **recrée** le conteneur ; les données survivent car elles sont dans le volume nommé (`bluesky_kafka-data`).
 - Vu par le broker, un client WSL arrive de `172.21.0.1` = la passerelle du réseau Docker (le port publié est relayé par Docker).
 - Nouveau conteneur nommé `bluesky-kafka-ui` pour ne pas toucher au `kafka-ui` du TP (arrêté). `127.0.0.1:8080`, `mem_limit: 512m`.
+
+## 24/12/2026 — Proxy Zscaler (réseau Thales) : certificats et filtrage par catégorie
+
+- Dans WSL, tout le HTTPS passe par `HTTPS_PROXY=proxy-fr-croissy.gemalto.com:8080` (curl, `websockets` ≥ 15, requests… lisent la variable).
+- Le proxy **déchiffre** certains sites pour les inspecter : il présente un certificat « Zscaler » signé par `thales-ianng-ssl` ← `Thales Devices Level 2 CA V4` ← `Thales Devices CA V4` ← `Thales Root CA V3`. Sans ces autorités, curl/Python échouent avec `unable to get local issuer certificate`.
+- Correctif : export des 3 certificats depuis le magasin Windows (PowerShell, `RawData` en base64 → PEM), copie dans `/usr/local/share/ca-certificates/`, `sudo update-ca-certificates`. Jamais `verify=False`.
+- Mais le certificat n'est que la 1re barrière : ensuite Zscaler applique sa **politique** → `403 Forbidden`, « Not allowed to browse Social Networking category » pour `public.api.bsky.app`, `api.bsky.app`, `bsky.social`. Jetstream (`*.bsky.network`) n'est ni déchiffré ni bloqué.
+- Conséquence : l'API REST Bluesky (connecteur `searchPosts`) se travaille depuis un autre réseau (maison) ou depuis le VPS. On ne contourne pas une politique d'entreprise.
+- Diagnostic utile : `curl -sv URL` (lignes `CONNECT`, `issuer:`), `openssl s_client -proxy hôte:port -connect site:443 -showcerts`, et lire l'en-tête `Server: Zscaler` d'une réponse 403.
