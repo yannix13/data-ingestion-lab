@@ -204,3 +204,12 @@ Prochaine action : créer le topic, lancer `--duree 30`.
 - 3 consumers (1 script, 3 processus, même `group.id`) : 3 Consumer ID, P0+P1 / P2+P3 / P4+P5 après rebalance ; ~65 msg/s chacun, **~195 msg/s au total (×1,8, pas ×3)** : SQLite n'a qu'un écrivain à la fois → le goulot passe à la destination (solution : écriture par lots, M5). 0 erreur, 0 doublon, base 87 986 lignes.
 - Reporté à A3 (React) : `kill -9` d'un des 3 consumers → rebalance après `session.timeout.ms`.
 - **M3 terminé.**
+
+### 25/12 : A3 — l'onglet « Architecture » du dashboard
+
+- Reprise sur le Mac : topic recréé (volume neuf), `.venv` en Python 3.15.
+- `consumers/dashboard/live.py` : 2e thread `surveiller()` (toutes les 2 s : `mesurer_broker`, `mesurer_lag`, `compter_lignes`), mesures sans verrou puis rangées sous verrou. Tick enrichi : `broker`, `debits`, `lignes`, `onglets`, `mesure_age`, `lag.consumers`. `lire_kafka()` réessaie si Kafka est éteint au démarrage.
+- `consumers/dashboard/ui/` : onglet Architecture (`panneaux/Architecture.tsx`) et règles de couleur (`etatPipeline.ts`). Producer et Jetstream sont **déduits** de l'avancée des offsets ; gris = on ne sait pas.
+- Tests sur un Kafka temporaire (port 19092) : `kill -9` de 2 consumers → groupe encore STABLE, lag qui monte, puis EMPTY après expiration de la session ; arrêt / relance du broker → rouge, puis reprise.
+- Bug trouvé : après la relance du broker, l'ancien `AdminClient` répond à `list_topics` mais plus aux demandes sur le groupe (`TimeoutError`) → client recréé après chaque échec.
+- Doc : `docs/site/live.html` (schéma, threads, chronologie, tick, propriétés de `stats`, modales) recalée sur les 313 lignes.
