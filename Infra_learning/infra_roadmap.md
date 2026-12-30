@@ -109,11 +109,11 @@ Sur le VPS — plus tard, si utile :
 
 ## Étape 3 — Connecteurs (séances 3-4)
 
-- [ ] `BaseConnector` : `extract()`, `to_event()`, `run()` ; tests unitaires sur `extract()` et `to_event()`
+- [x] `BaseConnector` : `extract()`, `to_event()`, `run()` ; tests unitaires sur `extract()` et `to_event()`
 - [ ] Auth : API Key et OAuth2 client credentials, secrets en variables d'environnement
 - [ ] Pagination : offset, page, curseur, en-tête `Link` et leurs pièges
-- [ ] Rate limiting : 429, `Retry-After`, backoff exponentiel + jitter ; quels codes HTTP réessayer
-- [ ] Extraction incrémentale : état persisté, watermark avancé **après** publication
+- [x] Rate limiting : 429, `Retry-After`, backoff exponentiel + jitter ; quels codes HTTP réessayer
+- [x] Extraction incrémentale : état persisté, watermark avancé **après** publication
 - [ ] SQLAlchemy par lots ; pièges du watermark (horodatages égaux, transactions longues, suppressions)
 - [ ] Polling vs CDC (Debezium, WAL)
 - [ ] MinIO / S3 avec boto3 ; organisation `source/table/date=YYYY-MM-DD/`

@@ -310,6 +310,38 @@ PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG       (relevé pendant le 1er pas
     <tr><td>3</td><td>commit → écriture</td><td>P0/18565, commité, pas écrit</td><td><b>18 566</b> (= fait)</td><td>jamais relu, <code>ignorés 0</code></td><td>0 ligne ❌ (trou : 18564, —, 18566)</td></tr>
   </table>
   <div class="alerte" style="--c:var(--orange)"><b>Une perte ne fait aucun bruit</b> : ni erreur, ni compteur. Un doublon, si (<code>ignorés 1</code>). C'est pour ça qu'on choisit écriture → commit + <code>event_id</code>. Détail complet : <a href="cheminement.html">Cheminement, étape 11</a>.</div>
+
+  <h2><span class="num" style="--c:var(--teal)">8</span>Connecteur : où reprendre, et comment tout récupérer</h2>
+  <p>Un <b>connecteur</b> relie une source à Kafka. <code>producer.py</code> en est un : Bluesky lui <b>envoie</b> le flux en direct. Le suivant <b>demandera</b> à l'API de recherche les posts qui contiennent un mot.
+    Relancé chaque jour sans mémoire, il renverrait tout le passé. Deux questions différentes se posent.</p>
+
+  <h3>8a. D'un lancement à l'autre : où reprendre ?</h3>
+  <table>
+    <tr><th>On note</th><th>Exemple</th></tr>
+    <tr><td><b>une date</b> (notre choix)</td><td>les posts depuis le 25/12 à 17:30</td></tr>
+    <tr><td><b>un identifiant</b></td><td>les commandes avec un <code>id</code> supérieur à 5000</td></tr>
+    <tr><td><b>un curseur</b></td><td>une position donnée par la source, comme avec Jetstream</td></tr>
+  </table>
+  <p>C'est l'<b>extraction incrémentale</b> : ne prendre que le nouveau. La valeur notée s'appelle le <b>watermark</b>, et ce qu'on sauvegarde, l'<b>état</b> (<i>state</i>), par exemple un fichier JSON :</p>
+  <pre class="json">{"kafka": "2026-12-25T17:30:03Z"}      ← pour le mot « kafka », j'en suis à cette date</pre>
+  <div class="alerte" style="--c:var(--violet)"><b>Rien à voir avec le high watermark de Kafka (§6).</b> Lui, c'est la fin lisible d'une partition, gérée par le broker. Ici, c'est jusqu'où on a lu <b>dans la source</b> : Kafka n'en sait rien, le connecteur doit le noter lui-même.</div>
+
+  <h3>8b. Pendant un lancement : comment tout récupérer ? (la pagination)</h3>
+  <p>L'API ne renvoie pas 1 000 posts d'un coup, elle les donne page par page.</p>
+  <table>
+    <tr><th>On demande</th><th>Exemple</th></tr>
+    <tr><td><b>un numéro de page</b></td><td><code>?page=2</code></td></tr>
+    <tr><td><b>un offset</b></td><td><code>?offset=100&amp;limit=100</code></td></tr>
+    <tr><td><b>un curseur</b> (Bluesky)</td><td>« la suite après ce jeton »</td></tr>
+  </table>
+  <p class="note">Le mot « curseur » apparaît dans les deux tableaux. Notre connecteur utilise la <b>date</b> d'un jour à l'autre, et le <b>curseur</b> d'une page à la suivante.</p>
+
+  <h3>8c. Dans quel ordre ?</h3>
+  <p>Envoyer dans Kafka, <b>puis</b> noter la date. Même règle qu'au §7 : si on note d'abord et que le programme plante avant l'envoi, ces posts ne seront jamais redemandés → <b>perte</b>. Dans le bon ordre, un crash ne donne que des doublons, repérés par <code>event_id</code>.</p>
+
+  <h3>8d. Reprendre un peu avant : la fenêtre de recouvrement</h3>
+  <p>En data, on appelle ça une <b>fenêtre de recouvrement</b> (<i>overlap window</i> ou <i>lookback window</i>) : on relit exprès un peu du passé pour attraper les <b>données en retard</b> (<i>late-arriving data</i>).</p>
+  <p>Dans <code>bluesky.py</code>, <code>marge</code> vaut 1 h : date notée 04:51 → on redemande depuis 03:51. Certains posts apparaissent dans la recherche jusqu'à 31 min après leur publication (mesuré sur 145 posts). Les posts relus sont des doublons, repérés par <code>event_id</code>.</p>
 </main>
 
 <script>
