@@ -78,7 +78,7 @@ services:
       - postgres-data:/var/lib/postgresql/data
       - ./postgres:/docker-entrypoint-initdb.d:ro   # les .sql de ce dossier sont exécutés au 1er démarrage seulement (volume vide)
 
-  # --- 31/12 (séance 4) : le stockage de fichiers (même API que S3), rempli par consumers/archive/archiver.py
+  # --- 31/12 (séance 4) : le stockage de fichiers (même API que S3), rempli par consumers/validation/valider.py
   minio:
     image: minio/minio:latest               # version du 07/09/2025, déjà sur ce Mac ; elle n'est plus téléchargeable sur Docker Hub
     pull_policy: never                      # ne pas tenter de la télécharger : prendre l'image locale

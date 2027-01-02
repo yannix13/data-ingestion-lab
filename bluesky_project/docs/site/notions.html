@@ -402,7 +402,7 @@ PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG       (relevé pendant le 1er pas
 
   <h2><span class="num" style="--c:var(--sky)">10</span>Orchestration avec Airflow</h2>
   <p>Airflow lance nos scripts à l'heure prévue, dans le bon ordre, et réessaie ceux qui échouent. Il ne transporte pas les données : c'est le rôle de Kafka et de MinIO.</p>
-  <pre class="json">[bluesky, postgres] &gt;&gt; archiver &gt;&gt; silver      ← airflow/dags/veille.py, à 8 h et 20 h</pre>
+  <pre class="json">[bluesky, postgres] &gt;&gt; valider &gt;&gt; silver      ← airflow/dags/veille.py, à 8 h et 20 h</pre>
   <table>
     <tr><th>Mot</th><th>Sens</th></tr>
     <tr><td><b>DAG</b></td><td>l'ensemble des tâches et leur ordre, sans boucle</td></tr>
@@ -422,13 +422,49 @@ PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG       (relevé pendant le 1er pas
   </table>
   <p>Après un <code>@task.branch</code>, la branche non choisie est <code>skipped</code>. La tâche qui réunit les branches a donc besoin de <code>none_failed_min_one_success</code> : avec <code>all_success</code>, elle ne s'exécute pas.</p>
   <h3>10b. Réessayer, ou pas</h3>
-  <p>On réessaie une erreur <b>transitoire</b> (coupure réseau, 5xx, timeout), pas une erreur <b>déterministe</b> (400, 401, 403, bug). Chez nous : 3 essais pour <code>bluesky</code> (Internet), 2 pour <code>postgres</code> et <code>archiver</code>, 1 pour <code>silver</code> (calcul).</p>
+  <p>On réessaie une erreur <b>transitoire</b> (coupure réseau, 5xx, timeout), pas une erreur <b>déterministe</b> (400, 401, 403, bug). Chez nous : 3 essais pour <code>bluesky</code> (Internet), 2 pour <code>postgres</code> et <code>valider</code>, 1 pour <code>silver</code> (calcul).</p>
   <div class="alerte" style="--c:var(--orange)"><b>Deux différences entre le cours et notre Airflow 3.4.1.</b> Au QCM, répondre comme le cours.<br>
     <b>Backoff :</b> le cours écrit <code>retry_exponential_backoff=True</code>. Ici c'est un multiplicateur, et <code>True</code> vaut 1 : l'attente ne grandit pas. On écrit <code>2.0</code>.<br>
     <b><code>logical_date</code> :</b> dans le cours, le lancement <code>@hourly</code> de 9 h traite 8 h-9 h et porte la date 8 h. Ici, le passage planifié à 8 h porte la date 8 h.</div>
   <h3>10c. Idempotence</h3>
   <p>Relancer une tâche donne le même résultat, sans doublon. Trois techniques : écraser la partition du jour, UPSERT sur une clé, identifiant calculé (<code>event_id</code>).</p>
   <p class="note">Vérifié le 02/01 par un Clear du DAG entier : <code>raw</code> 1 039 → 1 047 messages (7 relus, 1 nouveau), <code>silver</code> 962 → 963 lignes, 0 doublon.</p>
+
+  <h2><span class="num" style="--c:var(--red)">11</span>Qualité : validation, DLQ, quarantaine</h2>
+  <p><b>Shift left</b> : vérifier les données au plus près de la source, avant qu'elles faussent un tableau de bord. Chez nous, <code>valider.py</code> lit <code>bluesky.veille.v1</code>.</p>
+  <table>
+    <tr><th>Niveau</th><th>Ce qu'on vérifie</th><th>Exemple rejeté</th></tr>
+    <tr><td><b>1. Structure</b></td><td>JSON lisible, champs obligatoires</td><td>JSON coupé au milieu</td></tr>
+    <tr><td><b>2. Types et formats</b></td><td>entier, date ISO 8601</td><td>32 janvier</td></tr>
+    <tr><td><b>3. Règles métier</b></td><td>valeurs possibles</td><td>message daté dans le futur</td></tr>
+    <tr><td><b>4. Cohérence</b></td><td>les champs entre eux</td><td>type d'événement d'une autre source</td></tr>
+  </table>
+  <p><b>JSON Schema</b> vérifie un message à la fois. <b>pandera</b> vérifie un lot entier (DataFrame) ; avec <code>lazy=True</code>, il donne toutes les erreurs, pas seulement la première.</p>
+  <h3>DLQ et quarantaine</h3>
+  <table>
+    <tr><th></th><th>DLQ</th><th>Quarantaine</th></tr>
+    <tr><td><b>Où</b></td><td>topic Kafka <code>bluesky.veille.v1.dlq</code></td><td>bucket MinIO <code>quarantine</code></td></tr>
+    <tr><td><b>Durée</b></td><td>30 jours</td><td>sans limite</td></tr>
+    <tr><td><b>Sert à</b></td><td>réagir vite</td><td>analyser, puis rejouer</td></tr>
+  </table>
+  <p>Chaque rejet contient le message d'origine, tous les motifs, la date et la version du validateur. Les autres messages continuent.</p>
+  <p><b>Rejeu</b> : corriger la règle, renvoyer les messages dans le topic d'<b>origine</b>, et ils repassent par la validation. Les doublons éventuels sont écartés par <code>silver.py</code>.</p>
+
+  <h2><span class="num" style="--c:var(--yellow)">12</span>Monitoring : métriques, alertes, logs</h2>
+  <p><b>Un DAG vert dit que les scripts ont tourné, pas que les données sont arrivées.</b> On mesure donc les données.</p>
+  <table>
+    <tr><th>Métrique</th><th>Sens</th><th>Seuils du cours</th><th>Chez nous (un passage toutes les 12 h)</th></tr>
+    <tr><td><b>Fraîcheur</b></td><td>âge du message le plus récent, maintenant</td><td>alerte &gt; 2 h</td><td>13 h, puis 25 h</td></tr>
+    <tr><td><b>Latence</b></td><td>temps entre la date d'un message et son stockage</td><td>alerte &gt; 30 min</td><td>médiane : 9 h, puis 15 h</td></tr>
+    <tr><td><b>Volume</b></td><td>nombre de nouveaux messages</td><td>habituel ± 20 %</td><td>alerte si 0 en 24 h</td></tr>
+    <tr><td><b>Taux d'erreur</b></td><td>part de messages rejetés</td><td>alerte &gt; 5 %</td><td>1 %, puis 5 %</td></tr>
+    <tr><td><b>Consumer lag</b></td><td>messages écrits, pas encore lus</td><td>croissant</td><td>affiché dans Architecture</td></tr>
+  </table>
+  <p>Pendant une panne, la <b>fraîcheur</b> monte, alors que la latence ne bouge pas : elle n'est recalculée qu'au passage suivant.</p>
+  <h3>Alertes</h3>
+  <p><code>on_failure_callback</code> : Airflow appelle notre fonction quand une tâche échoue, après son <b>dernier</b> essai. Une bonne alerte est utile, urgente et actionnable : elle vient avec un <b>runbook</b>, la liste de ce qu'il faut faire. Trop d'alertes, et on finit par les ignorer.</p>
+  <h3>Logs structurés</h3>
+  <p>Une ligne = un objet JSON, avec la date UTC, le niveau, un nom d'événement fixe et un <b>identifiant de corrélation</b> (le lancement), qui relie les lignes de toutes les tâches. Jamais de secret ni de donnée personnelle.</p>
 </main>
 
 <script>

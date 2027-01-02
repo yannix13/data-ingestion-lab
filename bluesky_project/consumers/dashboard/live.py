@@ -26,15 +26,15 @@ import boto3
 import psycopg2
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
-from confluent_kafka import Consumer, TopicPartition, ConsumerGroupTopicPartitions
+from confluent_kafka import Consumer, KafkaException, TopicPartition, ConsumerGroupTopicPartitions
 from confluent_kafka.admin import AdminClient, OffsetSpec
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 
 TOPIC = "bluesky.jetstream.v1"
 TOPIC_VEILLE = "bluesky.veille.v1"      # le topic des deux connecteurs (connecteurs/bluesky.py et postgres.py)
 GROUPE_SURVEILLE = "g_stockage"         # le groupe dont on affiche le lag (Salle des machines)
-GROUPE_ARCHIVE = "g_archive"            # le groupe de consumers/archive/archiver.py, sur TOPIC_VEILLE
-BUCKET = "raw"                          # le bucket MinIO rempli par archiver.py
+GROUPE_VALIDATION = "g_validation"      # le groupe de consumers/validation/valider.py, sur TOPIC_VEILLE
+BUCKET = "raw"                          # le bucket MinIO rempli par valider.py
 GROUPE = "dashboard-live"               # le groupe de CE script
 BOOTSTRAP = "localhost:9092"
 BASE = Path(__file__).resolve().parents[2] / "data" / "bluesky.db"   # la base écrite par consumers/stockage/consumer.py
@@ -80,7 +80,7 @@ class Stats:
         self.mesure_a: float | None = None        # heure de la dernière mesure Kafka RÉUSSIE
         self.veille: dict | None = None           # le topic des connecteurs (None = topic absent)
         self.mentions: int | None = None          # lignes dans la table mentions (None = PostgreSQL injoignable)
-        self.archive: dict | None = None          # le lag de g_archive et son dernier passage (None = topic absent)
+        self.validation: dict | None = None       # le lag de g_validation, son dernier passage, les rejets (None = topic absent)
         self.minio: dict | None = None            # les fichiers du bucket raw (None = MinIO injoignable)
         self.dates: dict = {}                     # la date notée par chaque connecteur
 
@@ -126,7 +126,7 @@ class Stats:
                 "veille": self.veille,
                 "dates": self.dates,
                 "mentions": self.mentions,
-                "archive": self.archive,
+                "validation": self.validation,
                 "minio": self.minio,
                 # L'âge de la mesure : si Kafka tombe, les valeurs ci-dessus restent figées, mais l'âge augmente.
                 "mesure_age": round(time.time() - self.mesure_a, 1) if self.mesure_a else None,
@@ -196,12 +196,12 @@ def mesurer_minio() -> dict | None:
     except ClientError as e:                              # MinIO répond, mais par une erreur
         if e.response["Error"]["Code"] != "NoSuchBucket":
             return None
-        fichiers = []                                     # le bucket est créé au premier lancement d'archiver.py
+        fichiers = []                                     # le bucket est créé au premier lancement de valider.py
     except (OSError, KeyError, BotoCoreError):            # pas de .env, pas de mot de passe, MinIO arrêté
         return None
     fichiers.sort(key=lambda o: o["LastModified"], reverse=True)
     return {"fichiers": len(fichiers), "octets": sum(o["Size"] for o in fichiers),
-            "derniers": [{"cle": o["Key"], "octets": o["Size"], "a": o["LastModified"].timestamp()} for o in fichiers[:8]]}
+            "derniers": [{"cle": o["Key"], "octets": o["Size"], "a": o["LastModified"].timestamp()} for o in fichiers[:8]], "silver": mesurer_silver()}
 
 
 def mesurer_lag(admin: AdminClient, topic: str = TOPIC, groupe: str = GROUPE_SURVEILLE) -> dict:
@@ -279,7 +279,7 @@ def compter_sources(avant: dict, partitions: list) -> dict:
             for msg in consumer.consume(500, timeout=0.5):
                 if msg.error() or msg.offset() >= fins[msg.partition()]:   # arrivé après la mesure : compté la prochaine fois
                     continue
-                sources[json.loads(msg.value()).get("source", "?")] += 1
+                sources[lire_source(msg.value())] += 1
                 reste -= 1
     finally:
         consumer.close()
@@ -302,8 +302,8 @@ def surveiller() -> None:
     avant = None                                          # (heure, total écrit, total commité) de la mesure précédente
     veille_avant = None                                   # la fin de chaque partition du topic de veille à la mesure précédente
     dernier_ajout = None                                  # {"n": 38, "a": heure, "sources": {…}} : le dernier passage d'un connecteur
-    archive_avant = None                                  # total commité par g_archive à la mesure précédente
-    dernier_archivage = None                              # {"n": 688, "a": heure} : le dernier commit d'archiver.py
+    validation_avant = None                               # (messages lus, messages rejetés) à la mesure précédente
+    dernier_tri = None                                    # {"n": 38, "rejets": 2, "a": heure} : le dernier passage de valider.py
     joignable = True
     while not arret.is_set():
         lignes, dates, mentions = compter_lignes(), lire_dates(), compter_mentions()   # à part : lisibles même si Kafka est arrêté
@@ -324,15 +324,15 @@ def surveiller() -> None:
             avant = maintenant
             # Le topic de veille : le connecteur écrit en une fois puis s'arrête, on garde donc son dernier ajout
             partitions = mesurer_veille(admin)
-            veille = archive = None
+            veille = validation = None
             if partitions is not None:
-                # archiver.py : ses commits ont-ils avancé ? (jamais commité = il part du début de la partition)
-                lag_archive = mesurer_lag(admin, TOPIC_VEILLE, GROUPE_ARCHIVE)
-                commite = sum(x["debut"] if x["commit"] is None else x["commit"] for x in lag_archive["partitions"])
-                if archive_avant is not None and commite > archive_avant:
-                    dernier_archivage = {"n": commite - archive_avant, "a": time.time()}
-                archive_avant = commite
-                archive = {"lag": lag_archive, "dernier": dernier_archivage}
+                # valider.py : ses commits ont-ils avancé ? Si oui, il vient de passer : combien de messages lus, dont combien rejetés
+                validation = mesurer_validation(admin)
+                lus, rejets = sum(x["debut"] if x["commit"] is None else x["commit"] for x in validation["lag"]["partitions"]), validation["rejets"]
+                if validation_avant is not None and lus > validation_avant[0]:
+                    dernier_tri = {"n": lus - validation_avant[0], "rejets": rejets - validation_avant[1], "a": time.time()}
+                validation_avant = (lus, rejets)
+                validation["dernier"] = dernier_tri
                 ajoutes, sources = 0, {}
                 if veille_avant is not None:
                     ajoutes = sum(x["fin"] for x in partitions) - sum(veille_avant.values())
@@ -343,7 +343,7 @@ def surveiller() -> None:
                 veille = {"partitions": partitions, "ajoutes": max(0, ajoutes), "sources": sources, "dernier_ajout": dernier_ajout}
             with stats.verrou:
                 stats.broker, stats.lag, stats.debits, stats.mesure_a = broker, lag, debits, time.time()
-                stats.veille, stats.archive = veille, archive
+                stats.veille, stats.validation = veille, validation
             if not joignable:
                 print("[surveillance] Kafka répond de nouveau")
             joignable = True
@@ -474,3 +474,146 @@ def veille_propre() -> dict:
         raise HTTPException(502, "MinIO ne répond pas")
     lignes = [ligne for ligne in table.to_pylist() if not ligne["supprime"]]
     return {"maj": objet["LastModified"], "lignes": lignes[::-1]}      # les plus récentes d'abord
+
+
+# ---------------------------------------------------------------- couche silver (appelée par mesurer_minio)
+silver_vu: dict = {}                                      # la dernière mesure : on ne relit le fichier que s'il a changé
+
+
+def mesurer_silver() -> dict | None:
+    """Le fichier écrit par silver.py : lignes, taille, heure, et quand on l'a vu changer. None s'il n'existe pas encore."""
+    import io
+    import pyarrow.parquet as pq
+    try:
+        s3 = connecter_minio()
+        infos = s3.head_object(Bucket="silver", Key="veille/messages.parquet")      # les infos du fichier, sans son contenu
+        a = infos["LastModified"].timestamp()
+        if silver_vu.get("a") != a:
+            contenu = s3.get_object(Bucket="silver", Key="veille/messages.parquet")["Body"].read()
+            change_a = time.time() if silver_vu else None                           # None au démarrage : il n'a pas changé sous nos yeux
+            silver_vu.update(a=a, octets=len(contenu), lignes=pq.read_metadata(io.BytesIO(contenu)).num_rows, change_a=change_a)
+        return dict(silver_vu)
+    except (OSError, KeyError, BotoCoreError, ClientError):
+        return None
+
+
+# ---------------------------------------------------------------- Airflow : lancer le DAG veille depuis le dashboard
+AIRFLOW = "http://127.0.0.1:8082"
+RUNS = "/api/v2/dags/veille/dagRuns"
+
+
+def appeler_airflow(methode: str, chemin: str, **options) -> dict:
+    """Un appel à l'API REST d'Airflow : on échange le mot de passe contre un jeton, puis on fait la demande avec."""
+    import requests
+    try:
+        env = dict(l.strip().split("=", 1) for l in FICHIER_ENV.read_text().splitlines() if "=" in l)
+        jeton = requests.post(f"{AIRFLOW}/auth/token", json={"username": "veille", "password": env["AIRFLOW_PASSWORD"]}, timeout=5)
+        jeton.raise_for_status()
+        reponse = requests.request(methode, AIRFLOW + chemin, timeout=5, **options,
+                                   headers={"Authorization": f"Bearer {jeton.json()['access_token']}"})
+        reponse.raise_for_status()
+        return reponse.json()
+    except (OSError, KeyError, ValueError):               # les erreurs de requests sont des OSError
+        raise HTTPException(502, "Airflow ne répond pas")
+
+
+@app.get("/api/dag")
+def etat_dag() -> dict:
+    """Le dernier lancement du DAG veille et l'état de chaque tâche."""
+    runs = appeler_airflow("GET", RUNS, params={"order_by": "-run_after", "limit": 1})["dag_runs"]
+    if not runs:
+        return {"etat": None, "debut": None, "taches": {}}
+    taches = appeler_airflow("GET", f"{RUNS}/{runs[0]['dag_run_id']}/taskInstances")["task_instances"]
+    return {"etat": runs[0]["state"], "debut": runs[0]["start_date"], "taches": {t["task_id"]: t["state"] for t in taches}}
+
+
+@app.post("/api/dag")
+def lancer_dag(x_dashboard: str | None = Header(default=None)) -> dict:
+    """Le bouton « Lancer le DAG ». L'en-tête X-Dashboard est obligatoire : un autre site ouvert dans le navigateur
+    ne peut pas l'ajouter sans notre accord, donc il ne peut pas lancer le DAG à notre place."""
+    if x_dashboard is None:
+        raise HTTPException(403, "en-tête X-Dashboard manquant")
+    if etat_dag()["etat"] in ("queued", "running"):
+        raise HTTPException(409, "un lancement est déjà en cours")
+    return {"lance": appeler_airflow("POST", RUNS, json={"logical_date": None})["dag_run_id"]}
+
+
+# ---------------------------------------------------------------- validation (appelée par surveiller)
+TOPIC_DLQ = "bluesky.veille.v1.dlq"                       # les messages rejetés, avec le motif
+
+
+def lire_source(valeur: bytes) -> str:
+    """Le champ « source » d'un message, ou « ? » s'il est illisible : un message cassé ne doit pas arrêter la surveillance."""
+    try:
+        return str(json.loads(valeur).get("source", "?"))
+    except (TypeError, ValueError, AttributeError):       # message vide, JSON cassé, ou JSON qui n'est pas un objet
+        return "?"
+
+
+def mesurer_validation(admin: AdminClient) -> dict:
+    """Le lag de valider.py, la taille de la DLQ et de la quarantaine."""
+    lag = mesurer_lag(admin, TOPIC_VEILLE, GROUPE_VALIDATION)
+    tp = TopicPartition(TOPIC_DLQ, 0)                     # la DLQ n'a qu'une partition
+    rejets = admin.list_offsets({tp: OffsetSpec.latest()}, request_timeout=3)[tp].result().offset
+    try:
+        objets = [o for page in connecter_minio().get_paginator("list_objects_v2").paginate(Bucket="quarantine") for o in page.get("Contents", [])]
+        quarantaine = {"fichiers": len(objets), "a": max((o["LastModified"].timestamp() for o in objets), default=None)}
+    except ClientError as e:                              # le bucket est créé au premier rejet
+        quarantaine = {"fichiers": 0, "a": None} if e.response["Error"]["Code"] == "NoSuchBucket" else None
+    except (OSError, KeyError, BotoCoreError):
+        quarantaine = None
+    return {"lag": lag, "rejets": rejets, "quarantaine": quarantaine}
+
+
+@app.get("/api/rejets")
+def derniers_rejets() -> list:
+    """Les 20 derniers messages de la DLQ, avec leur motif. assign() : ni groupe, ni commit, on ne fait que regarder."""
+    consumer = Consumer({"bootstrap.servers": BOOTSTRAP, "group.id": f"{GROUPE}-rejets", "enable.auto.commit": False, "broker.address.family": "v4"})
+    try:
+        debut, fin = consumer.get_watermark_offsets(TopicPartition(TOPIC_DLQ, 0), timeout=3)
+        depart, rejets, limite = max(debut, fin - 20), [], time.time() + 5
+        consumer.assign([TopicPartition(TOPIC_DLQ, 0, depart)])
+        while depart < fin and len(rejets) < fin - depart and time.time() < limite:
+            for msg in consumer.consume(20, timeout=0.5):
+                if not msg.error():
+                    rejet = json.loads(msg.value())
+                    original = rejet["original"] if isinstance(rejet["original"], str) else json.dumps(rejet["original"], ensure_ascii=False)
+                    rejets.append({"motif": rejet["error"], "a": rejet["failed_at"], "origine": rejet["origine"], "original": original[:300]})
+        return rejets[::-1]
+    except KafkaException:
+        raise HTTPException(502, "Kafka ne répond pas")
+    finally:
+        consumer.close()
+
+
+# ---------------------------------------------------------------- onglet Monitoring
+@app.get("/api/metriques")
+def metriques() -> dict:
+    """Fraîcheur, volume, latence et taux de rejet : les calculs sont dans metriques.py."""
+    from metriques import mesurer
+    try:
+        return mesurer(connecter_minio())
+    except (OSError, KeyError, BotoCoreError, ClientError):
+        raise HTTPException(502, "MinIO ne répond pas")
+
+
+@app.get("/api/alertes")
+def alertes_en_cours() -> dict:
+    """Les alertes en cours, avec quoi faire. Les règles sont dans alertes.py."""
+    from alertes import alertes, lire_journal
+    try:
+        mesures = metriques()
+    except HTTPException:                                 # MinIO arrêté : on montre quand même les échecs de tâche
+        mesures = None
+    return alertes(mesures, lire_journal())
+
+
+@app.get("/api/logs")
+def logs(niveau: str = "", script: str = "", lancement: str = "", texte: str = "") -> dict:
+    """Les 200 dernières lignes de data/logs.jsonl qui correspondent aux filtres, la plus récente d'abord."""
+    fichier = BASE.parent / "logs.jsonl"                  # écrit par journal.py, utilisé par tous les scripts
+    lignes = [json.loads(ligne) for ligne in fichier.read_text().splitlines()] if fichier.exists() else []
+    cherche = texte.strip().lower()
+    gardees = [l for l in lignes if (not niveau or l["level"] == niveau) and (not script or l["script"] == script)
+               and (not lancement or l["lancement"] == lancement) and (not cherche or cherche in json.dumps(l, ensure_ascii=False).lower())]
+    return {"total": len(gardees), "scripts": sorted({l["script"] for l in lignes}), "lignes": gardees[:-201:-1]}

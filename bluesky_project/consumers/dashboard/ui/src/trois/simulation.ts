@@ -27,11 +27,11 @@ function partager(nb: number) {
 }
 
 type Fichier = { cle: string; octets: number; a: number }
-type Monde = { s: number; fin: number[]; commit: number[]; veille: number[]; total: number; rebalanceJusqua: number; consumers: number; archive: number[]; dernier: { n: number; a: number } | null; fichiers: Fichier[]; nbFichiers: number }
+type Monde = { s: number; fin: number[]; commit: number[]; veille: number[]; total: number; rebalanceJusqua: number; consumers: number; tries: number[]; dernier: { n: number; rejets: number; a: number } | null; fichiers: Fichier[]; nbFichiers: number }
 const nouveauMonde = (consumers: number): Monde => ({
   s: 0, fin: [57160, 54655, 52496, 54388, 52524, 55082], commit: [57130, 54630, 52470, 54360, 52500, 55050],
   veille: [223, 213, 252], total: 0, rebalanceJusqua: 0, consumers,
-  archive: [223, 213, 252], dernier: null, fichiers: [], nbFichiers: 3,
+  tries: [223, 213, 252], dernier: null, fichiers: [], nbFichiers: 3,
 })
 
 function avancer(m: Monde, r: Reglages): Tick {
@@ -69,16 +69,16 @@ function avancer(m: Monde, r: Reglages): Tick {
   const ajoutes = Object.values(sources).reduce((a, b) => a + b, 0)
   for (let i = 0; i < ajoutes; i++) m.veille[(m.s + i) % 3]++
 
-  // archiver.py : lancé toutes les 20 s, il prend tout ce qui est nouveau, dépose un fichier, puis commite
+  // valider.py : lancé toutes les 20 s, il prend tout ce qui est nouveau, dépose un fichier, puis commite
   if (m.s % 20 === 8) {
-    const nouveaux = m.veille.reduce((a, f, p) => a + f - m.archive[p], 0), a = Date.now() / 1000
+    const nouveaux = m.veille.reduce((a, f, p) => a + f - m.tries[p], 0), a = Date.now() / 1000
     if (nouveaux > 0) {
-      m.dernier = { n: nouveaux, a }; m.archive = [...m.veille]; m.nbFichiers++
+      m.dernier = { n: nouveaux, rejets: 0, a }; m.tries = [...m.veille]; m.nbFichiers++
       const d = new Date(), deux = (v: number) => String(v).padStart(2, '0')
       m.fichiers = [{ cle: `bluesky/veille/date=${d.toISOString().slice(0, 10)}/messages-${deux(d.getHours())}h${deux(d.getMinutes())}m${deux(d.getSeconds())}.jsonl`, octets: nouveaux * 3000, a }, ...m.fichiers].slice(0, 5)
     }
   }
-  const enAttente = m.veille.map((fin, p) => ({ p, fin, commit: m.archive[p], debut: 0, lag: fin - m.archive[p] }))
+  const enAttente = m.veille.map((fin, p) => ({ p, fin, commit: m.tries[p], debut: 0, lag: fin - m.tries[p] }))
 
   const partitions = m.fin.map((fin, p) => ({ p, fin, commit: m.commit[p], debut: 25000, lag: fin - m.commit[p] }))
   return {
@@ -91,7 +91,7 @@ function avancer(m: Monde, r: Reglages): Tick {
     broker: partitions.map(({ p }) => ({ p, leader: 1, repliques: [1], isr: [1] })),
     debits: { ecriture, lecture: lus }, lignes: m.commit.reduce((a, b) => a + b, 0), mesure_age: 0, onglets: 1,
     veille: { partitions: m.veille.map((fin, p) => ({ p, debut: 0, fin })), ajoutes, sources, dernier_ajout: null }, mentions: 6,
-    archive: { lag: { groupe: 'g_archive', etat: 'EMPTY', membres: 0, partitions: enAttente, total: enAttente.reduce((a, x) => a + x.lag, 0), consumers: [] }, dernier: m.dernier },
+    validation: { rejets: 0, quarantaine: { fichiers: 0, a: null }, lag: { groupe: 'g_validation', etat: 'EMPTY', membres: 0, partitions: enAttente, total: enAttente.reduce((a, x) => a + x.lag, 0), consumers: [] }, dernier: m.dernier },
     minio: { fichiers: m.nbFichiers, octets: 0, derniers: m.fichiers },
   }
 }

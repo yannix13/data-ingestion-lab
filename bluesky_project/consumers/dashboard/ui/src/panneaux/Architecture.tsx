@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import type { Live } from '../useLive'
-import { etats, ajoutsRecents, vientDArchiver, NOMS, AGE_MAX, LAG_ALERTE, type Couleur, type Ligne, type Noeud } from '../etatPipeline'
+import { etats, ajoutsRecents, vientDeSilver, passageValider, NOMS, AGE_MAX, LAG_ALERTE, type Couleur, type Ligne, type NoeudSchema as Noeud } from '../etatPipeline'
 import { COULEUR_PARTITION, COULEUR_TYPE } from '../types'
+import { BarreDag } from './BarreDag'
 
 const TEINTE: Record<Couleur, string> = { vert: '#10b981', orange: '#f59e0b', rouge: '#ef4444', gris: '#94a3b8' }
 const n = (v: number | null | undefined) => v == null ? '—' : v.toLocaleString('fr-FR')
@@ -10,19 +11,23 @@ const n = (v: number | null | undefined) => v == null ? '—' : v.toLocaleString
 const COLONNES: [titre: string, x: number, l: number][] = [
   ['Sources', 0, 204], ['Producers', 234, 200], ['Broker Kafka', 464, 322], ['Consumers', 816, 224], ['Destinations', 1070, 200],
 ]
-const LARGEUR = 1270, HAUTEUR = 852
+const LARGEUR = 1270, HAUTEUR_KAFKA = 964
+// Sous les colonnes, une zone à part pour ce qui ne touche plus à Kafka : silver.py lit et écrit des fichiers MinIO
+const ZONE_APRES = { y: 992, h: 232 }
+const HAUTEUR = ZONE_APRES.y + ZONE_APRES.h
 // Position des cases dans ces colonnes
 const PLACE: Record<Noeud, [x: number, y: number, l: number, h: number]> = {
   jetstream: [12, 157, 180, 180], producer: [246, 157, 176, 180], kafka: [476, 52, 298, 390],
   stockage: [828, 52, 200, 238], sqlite: [1082, 52, 176, 238],
   live: [828, 304, 200, 200], navigateur: [1082, 304, 176, 200],
-  recherche: [12, 466, 180, 180], connecteur: [246, 466, 176, 180], veille: [476, 466, 298, 374],
-  archiver: [828, 528, 200, 250], minio: [1082, 528, 176, 250],
+  recherche: [12, 466, 180, 180], connecteur: [246, 466, 176, 180], veille: [476, 466, 298, 302],
+  valider: [828, 518, 200, 250], quarantaine: [1082, 518, 176, 176], minio: [1082, 708, 176, 244], dlq: [476, 782, 298, 170],
   postgres: [12, 660, 180, 180], pgconnecteur: [246, 660, 176, 180],
+  silverpy: [828, 1036, 200, 176], silver: [1082, 1036, 176, 176],
 }
-const TOPICS: Noeud[] = ['kafka', 'veille']
+const TOPICS: Noeud[] = ['kafka', 'veille', 'dlq']
 // Le consumer group de chaque script : GROUPE_SURVEILLE, GROUPE et GROUPE_ARCHIVE dans live.py
-const GROUPES: Partial<Record<Noeud, string>> = { stockage: 'g_stockage', live: 'dashboard-live', archiver: 'g_archive' }
+const GROUPES: Partial<Record<Noeud, string>> = { stockage: 'g_stockage', live: 'dashboard-live', valider: 'g_validation' }
 
 // Le bouton « Voir les détails » : comment chaque case REÇOIT ses données (une source n'en reçoit pas : pas d'étiquette).
 type Mode = 'push' | 'pull' | 'streaming' | 'batch'
@@ -41,8 +46,12 @@ const CIRCULATION: Record<Noeud, { modes: Mode[]; texte: string }> = {
   connecteur: { modes: ['pull', 'batch'], texte: "Demande page par page, puis s'arrête." },
   postgres: { modes: [], texte: 'Ne répond que si on lui envoie un SELECT.' },
   pgconnecteur: { modes: ['pull', 'batch'], texte: "Fait un SELECT, puis s'arrête." },
-  archiver: { modes: ['pull', 'batch'], texte: "Lit les nouveaux messages, puis s'arrête." },
-  minio: { modes: ['push', 'batch'], texte: 'archiver.py lui envoie un fichier (PUT).' },
+  minio: { modes: ['push', 'batch'], texte: 'valider.py lui envoie un fichier (PUT).' },
+  valider: { modes: ['pull', 'batch'], texte: "Trie, puis s'arrête." },
+  dlq: { modes: ['push', 'batch'], texte: 'valider.py y met les messages rejetés.' },
+  quarantaine: { modes: ['push', 'batch'], texte: 'Un fichier par passage avec rejet.' },
+  silverpy: { modes: ['pull', 'batch'], texte: "Lit raw, puis s'arrête." },
+  silver: { modes: ['push', 'batch'], texte: 'silver.py remplace le fichier.' },
   veille: { modes: ['push', 'batch'], texte: 'bluesky.py et postgres.py lui envoient.' },
 }
 const Pastille = ({ m }: { m: Mode }) => <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold ${TEINTE_MODE[m]}`}>{m}</span>
@@ -64,11 +73,17 @@ const DETAIL: Record<Noeud, { texte: string; commandes: [string, string][] }> = 
     commandes: [['Ajouter une ligne', `docker exec bluesky-postgres psql -U veille -c "INSERT INTO mentions (mot, texte) VALUES ('kafka', 'Ma nouvelle ligne')"`], ['Voir la table', 'docker exec bluesky-postgres psql -U veille -c "SELECT * FROM mentions ORDER BY updated_at"']] },
   pgconnecteur: { texte: "Prend les lignes dont updated_at est après la date affichée (moins 5 min de marge), les envoie, note la nouvelle date, puis s'arrête. « Au repos » est normal. Il passe au vert quand des messages avec source = postgres-mentions viennent d'arriver.",
     commandes: [['Lancer (depuis la dernière date notée)', 'python bluesky_project/connecteurs/postgres.py']] },
-  veille: { texte: 'Un seul topic pour les deux connecteurs : le champ « source » de chaque message dit d\'où il vient. Les doublons dus à la marge de 1 h de bluesky.py y restent, et archiver.py les copie tels quels : on les écarte à la lecture, avec event_id.', commandes: [] },
-  archiver: { texte: "Script : bluesky_project/consumers/archive/archiver.py. Il lit ce qui est arrivé depuis son dernier commit, dépose un fichier dans MinIO, commite, puis s'arrête. « Au repos » est normal. Lag = les messages qui partiront au prochain lancement.",
-    commandes: [['Archiver les nouveaux messages', 'python bluesky_project/consumers/archive/archiver.py']] },
-  minio: { texte: 'Clique sur un fichier pour lire ses messages. Le bucket raw, dans le conteneur bluesky-minio. Un fichier par lancement d\'archiver.py, un message JSON par ligne. Kafka efface ses messages au bout de 7 jours, ces fichiers restent. Page web : http://127.0.0.1:9001 (utilisateur veille, mot de passe MINIO_PASSWORD dans bluesky_project/.env).',
-    commandes: [["Relire les fichiers d'aujourd'hui (jour en UTC)", `python bluesky_project/consumers/archive/archiver.py --relire ${new Date().toISOString().slice(0, 10)}`]] },
+  veille: { texte: 'Un seul topic pour les deux connecteurs : le champ « source » de chaque message dit d\'où il vient. Les doublons dus à la marge de 1 h de bluesky.py y restent, et valider.py les laisse passer : silver.py les écarte ensuite.', commandes: [] },
+  minio: { texte: 'Clique sur un fichier pour lire ses messages. Le bucket raw, dans le conteneur bluesky-minio. Les messages acceptés par valider.py : un fichier par lancement, un message JSON par ligne. Kafka efface ses messages au bout de 7 jours, ces fichiers restent. Page web : http://127.0.0.1:9001 (utilisateur veille, mot de passe MINIO_PASSWORD dans bluesky_project/.env).',
+    commandes: [] },
+  valider: { texte: "Script : bluesky_project/consumers/validation/valider.py. Il vérifie chaque message : champs, types, dates, cohérence. Valide : il est déposé dans MinIO (raw). Invalide : il va dans la DLQ et en quarantaine, avec le motif, et les autres continuent.",
+    commandes: [['Envoyer 5 messages piégés', 'python bluesky_project/consumers/validation/envoyer_pieges.py'], ['Trier les nouveaux messages', 'python bluesky_project/consumers/validation/valider.py']] },
+  dlq: { texte: "Dead-Letter Queue : les messages rejetés, complets, avec le motif. Kafka les garde 30 jours. Orange = il y a des rejets à examiner.", commandes: [] },
+  quarantaine: { texte: "Les mêmes rejets que dans la DLQ, mais en fichiers, gardés sans limite de temps. Après avoir corrigé une règle, on les renvoie dans le topic d'origine : ils repassent par la validation.",
+    commandes: [["Rejouer les rejets d'aujourd'hui (jour en UTC)", `python bluesky_project/consumers/validation/valider.py --rejouer ${new Date().toISOString().slice(0, 10)}`]] },
+  silver: { texte: "La version propre de raw, écrite par silver.py : une seule ligne par post ou mention, dans un fichier Parquet. C'est ce fichier que lit l'onglet Veille.", commandes: [] },
+  silverpy: { texte: "Script : bluesky_project/transformation/silver.py, la dernière tâche du DAG. Ce n'est pas un consumer : il ne lit pas Kafka, il lit tous les fichiers de raw dans MinIO. Il garde une ligne par post ou mention (la plus récente), puis remplace le fichier de silver. Il recalcule tout : relancer ne crée pas de doublon.",
+    commandes: [['Recalculer silver', 'python bluesky_project/transformation/silver.py']] },
   navigateur: { texte: 'Chaque onglet reçoit un tick par seconde en WebSocket. Tous reçoivent le même.', commandes: [] },
 }
 
@@ -101,12 +116,34 @@ function ApercuFichier({ cle }: { cle: string }) {
   </div>
 }
 
+type Rejet = { motif: string; a: string; origine: string; original: string }
+// Les derniers messages de la DLQ, demandés à live.py quand on clique sur la case
+function Rejets() {
+  const [rejets, setRejets] = useState<Rejet[] | null>(null)
+  const [erreur, setErreur] = useState(false)
+  useEffect(() => {
+    let ferme = false
+    fetch('/api/rejets').then(r => r.ok ? r.json() : Promise.reject(new Error())).then(l => { if (!ferme) setRejets(l) }).catch(() => { if (!ferme) setErreur(true) })
+    return () => { ferme = true }
+  }, [])
+  if (erreur) return <p className="text-sm text-red-700 mt-4">Impossible de lire la DLQ : vérifie que bluesky-kafka et live.py tournent.</p>
+  if (!rejets) return <p className="text-sm text-slate-500 mt-4">Lecture de la DLQ…</p>
+  if (!rejets.length) return <p className="text-sm text-slate-500 mt-4">Aucun message rejeté.</p>
+  return <ul className="mt-4 max-h-96 overflow-y-auto text-xs">{rejets.map(r => <li key={r.origine + r.a} className="border-t border-slate-100 py-2">
+    <b className="text-red-700 [overflow-wrap:anywhere]">{r.motif}</b>
+    <p className="text-slate-500 mt-0.5">{new Date(r.a).toLocaleString('fr-FR')}, lu dans {r.origine}</p>
+    <p className="font-mono mt-0.5 [overflow-wrap:anywhere]">{r.original}</p></li>)}</ul>
+}
+
 function Fleche({ de, vers, debit, mesure = true }: { de: Noeud; vers: Noeud; debit: number; mesure?: boolean }) {
-  const [x1, y1, l1, h1] = PLACE[de], [x2, y2, , h2] = PLACE[vers]
+  const [x1, y1, l1, h1] = PLACE[de], [x2, y2, l2, h2] = PLACE[vers]
   const ax = x1 + l1, bx = x2
+  const descend = vers === 'silverpy'   // de MinIO · raw vers la zone du dessous
   // Une grande case a plusieurs flèches : chacune arrive ou part en face de la petite case
-  const by = vers === 'veille' ? y1 + h1 / 2 : y2 + h2 / 2, ay = de === 'kafka' ? by : y1 + h1 / 2
-  const d = `M${ax},${ay} C${(ax + bx) / 2},${ay} ${(ax + bx) / 2},${by} ${bx - 6},${by}`
+  const retour = vers === 'dlq'   // valider.py réécrit dans Kafka : la flèche repart vers la gauche, puis descend
+  const depart = y1 + h1 - 40, arrivee = y2 + 46
+  const by = vers === 'veille' ? Math.min(y1 + h1 / 2, y2 + h2 - 30) : y2 + h2 / 2, ay = de === 'kafka' ? by : y1 + h1 / 2
+  const d = retour ? `M${x1},${depart} C${x1 - 34},${depart} ${x2 + l2 + 34},${arrivee} ${x2 + l2 + 6},${arrivee}` : descend ? `M${x1 + l1 / 2},${y1 + h1} C${x1 + l1 / 2},${y2 - 50} ${x2 + l2 / 2},${y2 - 110} ${x2 + l2 / 2},${y2 - 6}` : `M${ax},${ay} C${(ax + bx) / 2},${ay} ${(ax + bx) / 2},${by} ${bx - 6},${by}`
   const [duree, points] = debit <= 0 ? [0, 0] : debit < 50 ? [2.4, 2] : debit < 250 ? [1.6, 3] : [1, 4]
   return (
     <g>
@@ -164,12 +201,15 @@ export function Architecture({ live, journal }: { live: Live; journal: Ligne[] }
   const direct = live.connecte ? t?.msg_s ?? 0 : 0
   const ajoutsBluesky = frais ? ajoutsRecents(live, 'bluesky-recherche') : 0
   const ajoutsPostgres = frais ? ajoutsRecents(live, 'postgres-mentions') : 0
-  const archivage = frais && vientDArchiver(live) ? 1 : 0
+  const validation = frais ? t?.validation : undefined, passage = frais ? passageValider(live) : null
+  const acceptes = passage ? passage.n - passage.rejets : 0, rejetes = passage?.rejets ?? 0
+  const nettoyage = live.connecte && vientDeSilver(live) ? 1 : 0
   // Les cases où des données passent en ce moment : des pointillés tournent autour (≠ vert simple = ça répond)
   const enTravail: Partial<Record<Noeud, boolean>> = {
     jetstream: ecriture > 0, producer: ecriture > 0, kafka: ecriture > 0, stockage: lecture > 0, sqlite: lecture > 0, live: direct > 0,
     recherche: ajoutsBluesky > 0, connecteur: ajoutsBluesky > 0, postgres: ajoutsPostgres > 0, pgconnecteur: ajoutsPostgres > 0,
-    veille: ajoutsBluesky + ajoutsPostgres > 0, archiver: archivage > 0 || (frais && (t?.archive?.lag.membres ?? 0) > 0), minio: archivage > 0,
+    veille: ajoutsBluesky + ajoutsPostgres > 0, minio: acceptes > 0, valider: !!passage || (validation?.lag.membres ?? 0) > 0, dlq: rejetes > 0, quarantaine: rejetes > 0,
+    silverpy: nettoyage > 0, silver: nettoyage > 0,
   }
   const dernier = t?.veille?.dernier_ajout
   const rebalance = journal.find(l => l.rebalance)?.rebalance
@@ -221,15 +261,25 @@ export function Architecture({ live, journal }: { live: Live; journal: Ligne[] }
           <b className="text-xs" style={{ color: COULEUR_PARTITION[p.p % 6] }}>P{p.p}</b>
           <div className="font-mono font-bold tabular-nums">{n(p.fin - p.debut)}</div></div>)}
       </div>
-      <p className="text-xs text-slate-500 mt-3">{dernier ? `dernier ajout : +${n(dernier.n)} à ${new Date(dernier.a * 1000).toLocaleTimeString('fr-FR')}${dernier.sources ? ` par ${Object.keys(dernier.sources).map(s => SCRIPT[s] ?? s).join(' et ')}` : ''}` : 'aucun ajout depuis le lancement de live.py'}</p>
+      {!details && <p className="text-xs text-slate-500 mt-3">{dernier ? `dernier ajout : +${n(dernier.n)} à ${new Date(dernier.a * 1000).toLocaleTimeString('fr-FR')}${dernier.sources ? ` par ${Object.keys(dernier.sources).map(s => SCRIPT[s] ?? s).join(' et ')}` : ''}` : 'aucun ajout depuis le lancement de live.py'}</p>}
     </>,
-    archiver: <>
-      <Chiffre v={frais ? n(t?.archive?.lag.total ?? t?.archive?.lag.partitions.reduce((s, p) => s + p.fin - p.debut, 0)) : '—'} u="à archiver" />
-      <p className="text-xs text-slate-500 mt-1">{t?.archive?.dernier ? `dernier passage : ${n(t.archive.dernier.n)} messages à ${heure(t.archive.dernier.a)}` : !details && 'aucun passage depuis le lancement de live.py'}</p>
+    valider: <>
+      <Chiffre v={n(validation?.lag.total)} u="à trier" />
+      {!details && <p className="text-xs text-slate-500 mt-1">{validation?.dernier ? <>dernier passage à {heure(validation.dernier.a)} :<br />{n(validation.dernier.n - validation.dernier.rejets)} valides, {n(validation.dernier.rejets)} rejetés</> : 'aucun passage depuis le lancement de live.py'}</p>}
+    </>,
+    dlq: <Chiffre v={n(validation?.rejets)} u="messages rejetés" />,
+    quarantaine: <>
+      <Chiffre v={n(validation?.quarantaine?.fichiers)} u="fichier(s)" />
+      {!details && <p className="text-xs text-slate-500 mt-1">{validation?.quarantaine?.a ? `dernier à ${heure(validation.quarantaine.a)}` : 'aucun rejet'}</p>}
     </>,
     minio: <>
       <Chiffre v={n(t?.minio?.fichiers)} u="fichier(s)" />
-      <p className="text-xs text-slate-500 mt-1">{t?.minio?.derniers[0] ? <>bucket raw, {taille(t.minio.octets)}<br />dernier à {heure(t.minio.derniers[0].a)}</> : 'bucket raw'}</p>
+      {!details && <p className="text-xs text-slate-500 mt-1">{t?.minio?.derniers[0] ? <>{taille(t.minio.octets)}<br />dernier à {heure(t.minio.derniers[0].a)}</> : 'bucket raw'}</p>}
+    </>,
+    silverpy: !details && <p className="text-xs text-slate-500 mt-2">Lit tout raw, garde une ligne<br />par message, remplace silver.</p>,
+    silver: <>
+      <Chiffre v={n(t?.minio?.silver?.lignes)} u="lignes" />
+      {!details && t?.minio?.silver && <p className="text-xs text-slate-500 mt-1">sans doublon, {taille(t.minio.silver.octets)}<br />mis à jour à {heure(t.minio.silver.a)}</p>}
     </>,
     navigateur: <><Chiffre v={n(t?.onglets)} u="onglet(s)" /><p className="text-xs text-slate-500 mt-1">1 tick par seconde</p></>,
   }
@@ -250,13 +300,18 @@ export function Architecture({ live, journal }: { live: Live; journal: Ligne[] }
           {([['push', "celui qui a les données les envoie"], ['pull', 'celui qui les veut vient les demander'], ['streaming', 'en continu, sans fin'], ['batch', "par paquets, puis ça s'arrête"]] as [Mode, string][]).map(([m, l]) =>
             <span key={m} className="flex items-center gap-1.5"><Pastille m={m} />{l}</span>)}
         </div>}
+        <BarreDag />
         <div className="relative mx-auto" style={{ width: LARGEUR, height: HAUTEUR }}>
           {COLONNES.map(([titre, x, l]) => {
             const broker = titre === 'Broker Kafka'
-            return <div key={titre} className={`absolute inset-y-0 rounded-2xl ${broker ? 'bg-blue-50 border border-blue-200' : 'bg-slate-50 border border-slate-100'}`} style={{ left: x, width: l }}>
-              <h3 className={`px-3 pt-3.5 text-sm font-bold ${broker ? 'text-blue-900' : 'text-slate-600'}`}>{titre}{broker && <span className="font-medium"> · 2 topics</span>}</h3>
+            return <div key={titre} className={`absolute top-0 rounded-2xl ${broker ? 'bg-blue-50 border border-blue-200' : 'bg-slate-50 border border-slate-100'}`} style={{ left: x, width: l, height: HAUTEUR_KAFKA }}>
+              <h3 className={`px-3 pt-3.5 text-sm font-bold ${broker ? 'text-blue-900' : 'text-slate-600'}`}>{titre}{broker && <span className="font-medium"> · 3 topics</span>}</h3>
             </div>
           })}
+          <div className="absolute inset-x-0 rounded-2xl border border-dashed border-slate-300" style={{ top: ZONE_APRES.y, height: ZONE_APRES.h }}>
+            <h3 className="px-4 pt-3.5 text-sm font-bold text-slate-600">Après Kafka : transformation</h3>
+            <p className="px-4 mt-1 max-w-md text-sm text-slate-500">Ici, plus de topic ni de consumer. silver.py lit les fichiers de raw, garde une ligne par message et range le résultat dans silver, que l'onglet Veille affiche.</p>
+          </div>
           {rebalance && (t?.t ?? 0) * 1000 - rebalance.a < 5000 && <div role="status" className="absolute z-10 rounded-full bg-amber-400 text-amber-950 text-xs font-bold px-3 py-1 shadow" style={{ left: 840, top: 38 }}>
             Rebalance : {rebalance.avant} → {rebalance.apres} consumer{rebalance.apres > 1 ? 's' : ''}
           </div>}
@@ -271,8 +326,12 @@ export function Architecture({ live, journal }: { live: Live; journal: Ligne[] }
             <Fleche de="connecteur" vers="veille" debit={ajoutsBluesky} />
             <Fleche de="postgres" vers="pgconnecteur" debit={ajoutsPostgres} />
             <Fleche de="pgconnecteur" vers="veille" debit={ajoutsPostgres} />
-            <Fleche de="veille" vers="archiver" debit={archivage} />
-            <Fleche de="archiver" vers="minio" debit={archivage} />
+            <Fleche de="veille" vers="valider" debit={passage ? 1 : 0} />
+            <Fleche de="valider" vers="minio" debit={acceptes} />
+            <Fleche de="valider" vers="dlq" debit={rejetes} />
+            <Fleche de="valider" vers="quarantaine" debit={rejetes} />
+            <Fleche de="minio" vers="silverpy" debit={nettoyage} />
+            <Fleche de="silverpy" vers="silver" debit={nettoyage} />
             <Fleche de="live" vers="navigateur" debit={live.connecte ? 1 : 0} />
           </svg>
           {(Object.keys(PLACE) as Noeud[]).map(id => {
@@ -281,7 +340,7 @@ export function Architecture({ live, journal }: { live: Live; journal: Ligne[] }
               className={`absolute text-left rounded-2xl border-2 p-3.5 cursor-pointer overflow-hidden flex flex-col justify-start bg-white ${choix === id ? 'outline-2 outline-offset-3 outline-slate-400' : ''}`}
               style={{ left: x, top: y, width: l, height: h, borderColor: enTravail[id] ? 'transparent' : TEINTE[e[id].couleur] }}>
               {TOPICS.includes(id)
-                ? <span className="flex items-center gap-2"><span className="rounded-md bg-blue-600 text-white text-[11px] font-bold px-1.5 py-0.5">topic</span><span className="font-mono font-bold">{NOMS[id]}</span></span>
+                ? <span className="flex items-center gap-2"><span className="rounded-md bg-blue-600 text-white text-[11px] font-bold px-1.5 py-0.5">topic</span><span className={`font-mono font-bold ${NOMS[id].length > 20 ? 'text-sm' : ''}`}>{NOMS[id]}</span></span>
                 : <span className="font-bold">{NOMS[id]}</span>}
               {GROUPES[id] && <span className="flex items-center gap-1.5 my-1"><span className="rounded-md bg-violet-600 text-white text-[11px] font-bold px-1.5 py-0.5">group</span><span className="font-mono text-xs font-semibold">{GROUPES[id]}</span></span>}
               <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700"><i className="shrink-0 w-2.5 h-2.5 rounded-full" style={{ background: TEINTE[e[id].couleur] }} />{e[id].texte}</span>
@@ -313,12 +372,13 @@ export function Architecture({ live, journal }: { live: Live; journal: Ligne[] }
           {choix === 'veille' && t?.veille && <table className={`w-full text-xs mt-4 tabular-nums ${frais ? '' : 'opacity-40'}`}>
             <thead><tr className="text-left text-slate-500">{['Partition', 'Début', 'Fin'].map(c => <th key={c} className="font-medium py-1">{c}</th>)}</tr></thead>
             <tbody>{t.veille.partitions.map(p => <tr key={p.p} className="border-t border-slate-100"><td className="py-1.5 font-bold" style={{ color: COULEUR_PARTITION[p.p % 6] }}>P{p.p}</td><td className="font-mono">{n(p.debut)}</td><td className="font-mono">{n(p.fin)}</td></tr>)}</tbody></table>}
-          {choix === 'archiver' && t?.archive && <table className={`w-full text-xs mt-4 tabular-nums ${frais ? '' : 'opacity-40'}`}>
+          {choix === 'valider' && t?.validation && <table className={`w-full text-xs mt-4 tabular-nums ${frais ? '' : 'opacity-40'}`}>
             <thead><tr className="text-left text-slate-500">{['Partition', 'Commit', 'Fin', 'Lag'].map(c => <th key={c} className="font-medium py-1">{c}</th>)}</tr></thead>
-            <tbody>{t.archive.lag.partitions.map(p => <tr key={p.p} className="border-t border-slate-100"><td className="py-1.5 font-bold" style={{ color: COULEUR_PARTITION[p.p % 6] }}>P{p.p}</td><td className="font-mono">{p.commit == null ? 'aucun' : n(p.commit)}</td><td className="font-mono">{n(p.fin)}</td><td className="font-mono">{n(p.lag)}</td></tr>)}</tbody></table>}
+            <tbody>{t.validation.lag.partitions.map(p => <tr key={p.p} className="border-t border-slate-100"><td className="py-1.5 font-bold" style={{ color: COULEUR_PARTITION[p.p % 6] }}>P{p.p}</td><td className="font-mono">{p.commit == null ? 'aucun' : n(p.commit)}</td><td className="font-mono">{n(p.fin)}</td><td className="font-mono">{n(p.lag)}</td></tr>)}</tbody></table>}
           {choix === 'minio' && t?.minio && (t.minio.fichiers === 0 ? <p className="text-sm text-slate-500 mt-4">Aucun fichier pour l'instant.</p> : <table className="w-full text-xs mt-4 tabular-nums">
             <thead><tr className="text-left text-slate-500">{[t.minio.fichiers > 8 ? 'Les 8 derniers fichiers' : 'Fichier', 'Taille', 'Déposé à'].map(c => <th key={c} className="font-medium py-1 pr-3">{c}</th>)}</tr></thead>
             <tbody>{t.minio.derniers.map(f => <tr key={f.cle} className="border-t border-slate-100"><td className="py-1.5 pr-3 font-mono break-all"><button aria-expanded={fichier === f.cle} onClick={() => setFichier(fichier === f.cle ? '' : f.cle)} className="cursor-pointer text-left text-blue-600 hover:underline">{f.cle}</button></td><td className="whitespace-nowrap pr-3">{taille(f.octets)}</td><td>{heure(f.a)}</td></tr>)}</tbody></table>)}
+          {choix === 'dlq' && <Rejets key={validation?.rejets} />}
           {choix === 'minio' && fichier && <ApercuFichier key={fichier} cle={fichier} />}
           {DETAIL[choix].commandes.map(([nom, cmd]) => <div key={cmd} className="mt-4">
             <div className="flex justify-between text-xs font-semibold text-slate-600"><span>{nom}</span>

@@ -35,8 +35,8 @@ est un **bonus**, à faire seulement quand le cours est à jour.
 | **2** | séances 1-2 | Kafka : architecture puis producer/consumer Python | Partitions, clés, offsets, acks, commits, garanties, consumer groups, lag | 🟡 (partitions, clés, producer, consumer, garanties, groupes, lag ✅ ; reste : batch vs streaming / 3V à cocher, labo lag optionnel) |
 | **3** | séances 3-4 | Connecteurs : REST, base relationnelle, MinIO | `BaseConnector`, auth, pagination, backoff, watermark, CDC, stockage objet | ✅ (OAuth2 et en-tête `Link` : théorie) |
 | **4** | séance 5 | Orchestration Airflow | DAG, fan-out/fan-in, trigger rules, retries, idempotence, backfill | ✅ (DAG `veille` à 8 h et 20 h, retries par tâche, Clear sans doublon ; branchement et backfill : théorie) |
-| **5** | séance 6 | Monitoring | Latence, volume, fraîcheur, lag, alertes, logs JSON | 🟡 (théorie vue ; pratique à faire) |
-| **6** | séance 7 | Qualité upstream | Validation, normalisation, déduplication, DLQ, quarantaine, rejeu | 🟡 (théorie vue ; **prochaine action** : `valider.py`) |
+| **5** | séance 6 | Monitoring | Latence, volume, fraîcheur, lag, alertes, logs JSON | ✅ (onglet Monitoring : métriques, alertes, logs) |
+| **6** | séance 7 | Qualité upstream | Validation, normalisation, déduplication, DLQ, quarantaine, rejeu | ✅ (`valider.py`, DLQ, quarantaine, rejeu, alerte > 5 % ; pandera : théorie) |
 | Bonus | après | TMDB en Docker, Celery, k3s, Spark/DuckDB… | voir la section Bonus | ⬜ |
 
 Principe : chaque étape n'ajoute **qu'une** nouvelle notion. Pour chaque notion du cours :
@@ -139,10 +139,10 @@ Sur le VPS — plus tard, si utile :
 
 ## Étape 5 — Monitoring (séance 6)
 
-- [ ] Métriques : latence, volume, fraîcheur, taux d'erreur, consumer lag
-- [ ] Callbacks Airflow (`on_failure_callback`…), alertes utiles et actionnables, runbook
-- [ ] Logs JSON structurés, centralisés, sans secrets
-- [ ] « Un DAG vert ne veut pas dire que les données sont arrivées »
+- [x] Métriques : latence, volume, fraîcheur, taux d'erreur, consumer lag (onglet Monitoring)
+- [x] Callbacks Airflow (`on_failure_callback`…), alertes utiles et actionnables, runbook
+- [x] Logs JSON structurés, centralisés, sans secrets
+- [x] « Un DAG vert ne veut pas dire que les données sont arrivées »
 
 **Livrable :** tableau de métriques, alertes (échec + absence de données), logs centralisés.
 
@@ -150,9 +150,9 @@ Sur le VPS — plus tard, si utile :
 
 ## Étape 6 — Qualité upstream (séance 7)
 
-- [ ] Les 4 niveaux de validation ; JSON Schema (message) vs pandera (lot, `lazy=True`)
-- [ ] Normalisation idempotente ; déduplication (event_id, clé métier, fenêtre)
-- [ ] DLQ (topic `.dlq` enrichi) vs quarantaine (MinIO) ; procédure de rejeu ; alerte si rejet > 5 %
+- [x] Les 4 niveaux de validation ; JSON Schema (message) vs pandera (lot, `lazy=True`) (pandera : théorie)
+- [x] Normalisation idempotente ; déduplication (event_id, clé métier, fenêtre)
+- [x] DLQ (topic `.dlq` enrichi) vs quarantaine (MinIO) ; procédure de rejeu ; alerte si rejet > 5 %
 
 **Labo :** injecter 10 messages piégés et vérifier qu'ils sont tous interceptés.
 **Livrable :** consumer de validation dans le DAG, DLQ + quarantaine, taux de rejet monitoré.

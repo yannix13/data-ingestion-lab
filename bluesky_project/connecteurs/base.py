@@ -2,9 +2,13 @@
 import fcntl
 import json
 import os
+import sys
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
 from pathlib import Path
+
+sys.path.append(str(Path(__file__).parent.parent))        # pour trouver journal.py, dans bluesky_project/
+from journal import arreter, noter
 
 FICHIER_ETAT = Path(__file__).parent.parent / "data" / "etat_connecteurs.json"   # une date par connecteur, ignoré par Git
 
@@ -30,13 +34,13 @@ class BaseConnector(ABC):
     def run(self, producer, topic, depuis=None):
         """Lire la date → extraire → envoyer → attendre Kafka → noter la date."""
         depuis = depuis or self.lire_date()
-        print(f"{self.nom} : depuis {depuis}")
+        noter("extraction_debut", f"{self.nom} : depuis {depuis}", connecteur=self.nom, depuis=depuis)
         recus, livres, plus_recent = 0, 0, None
 
         def on_delivery(err, msg):
             nonlocal livres
             if err:
-                print("ÉCHEC", err)
+                noter("livraison_echec", f"ÉCHEC {err}", "ERROR", connecteur=self.nom)
             else:
                 livres += 1
 
@@ -49,7 +53,7 @@ class BaseConnector(ABC):
                 plus_recent = event["event_time"]
 
         producer.flush(10)
-        print(f"{recus} reçus | {livres} livrés")
+        noter("extraction_fin", f"{recus} reçus | {livres} livrés", connecteur=self.nom, recus=recus, livres=livres)
         if livres != recus:
             raise RuntimeError("Tout n'a pas été livré : date non notée, relance la même commande.")
         if plus_recent:                                  # rien reçu → on garde l'ancienne date
@@ -62,7 +66,7 @@ class BaseConnector(ABC):
     def lire_date(self):
         etat = self.lire_etat()
         if self.nom not in etat:
-            raise SystemExit(f"Aucune date notée pour « {self.nom} » : donne-la pour ce premier lancement.")
+            arreter("date_absente", f"Aucune date notée pour « {self.nom} » : donne-la pour ce premier lancement.", connecteur=self.nom)
         return (datetime.fromisoformat(etat[self.nom]) - self.marge).isoformat().replace("+00:00", "Z")
 
     def noter_date(self, date):
@@ -75,4 +79,4 @@ class BaseConnector(ABC):
             provisoire = FICHIER_ETAT.with_suffix(".tmp")
             provisoire.write_text(json.dumps(etat, indent=2))
             os.replace(provisoire, FICHIER_ETAT)         # d'un seul coup : personne ne lit un fichier à moitié écrit
-        print(f"Date notée : {date}")
+        noter("date_notee", f"Date notée : {date}", connecteur=self.nom, date=date)

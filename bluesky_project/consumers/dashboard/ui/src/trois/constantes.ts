@@ -1,6 +1,6 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 import type { Live } from '../useLive'
-import { AGE_MAX, ajoutsDe, vientDArchiver, type Couleur, type Noeud } from '../etatPipeline'
+import { AGE_MAX, ajoutsDe, passageValider, type Couleur, type Noeud } from '../etatPipeline'
 
 export const TEINTE: Record<Couleur, string> = { vert: '#10b981', orange: '#f59e0b', rouge: '#ef4444', gris: '#94a3b8' }
 // Tout est blanc, la seule couleur est celle des messages
@@ -13,7 +13,7 @@ export const PLACE: Record<Noeud, [x: number, z: number]> = {
   jetstream: [-10.5, -4.4], producer: [-5.8, -4.4], kafka: [0, -4.4], stockage: [5.8, -6.4], sqlite: [10.5, -6.4],
   live: [5.8, -1.2], navigateur: [10.5, -1.2],
   recherche: [-10.5, 1], connecteur: [-5.8, 1], postgres: [-10.5, 6], pgconnecteur: [-5.8, 6], veille: [0, 3.5],
-  archiver: [5.8, 3.5], minio: [10.5, 3.5],
+  valider: [5.8, 3.5], minio: [10.5, 3.5],
 }
 export const TEXTES: Record<Noeud, string> = {
   jetstream: "Le serveur public de Bluesky. Il pousse chaque événement par WebSocket, sans qu'on le demande.",
@@ -27,8 +27,8 @@ export const TEXTES: Record<Noeud, string> = {
   connecteur: "Interroge l'API, écrit les posts trouvés, note la date atteinte, puis s'arrête.",
   postgres: 'La table mentions. Elle ne prévient personne : il faut aller la lire.',
   pgconnecteur: 'Lit les lignes modifiées depuis la dernière date notée, les envoie, puis s\'arrête.',
-  veille: 'Le topic des deux connecteurs, en 3 partitions. archiver.py vient le lire de temps en temps.',
-  archiver: "Le groupe g_archive. Il lit ce qui est arrivé depuis son dernier commit, dépose un fichier dans MinIO, commite, puis s'arrête.",
+  veille: 'Le topic des deux connecteurs, en 3 partitions. valider.py vient le lire de temps en temps.',
+  valider: "Le groupe g_validation. Il vérifie ce qui est arrivé depuis son dernier commit, dépose les messages valides dans MinIO, commite, puis s'arrête.",
   minio: "Le stockage des fichiers. Kafka finit par effacer ses messages, ces fichiers restent : on peut toujours les relire.",
 }
 
@@ -41,8 +41,8 @@ export function mesures(live: Live) {
   const bsky = frais ? ajoutsDe(live, 'bluesky-recherche') : 0, pg = frais ? ajoutsDe(live, 'postgres-mentions') : 0
   const gardes = t?.lag.partitions.length ? t.lag.partitions.map(p => p.fin - p.debut) : Array<number>(6).fill(0)
   const gardesVeille = t?.veille?.partitions.map(p => p.fin - p.debut) ?? [0, 0, 0]
-  // archiver.py travaille par lot : on étale son dernier lot sur les quelques secondes où il est affiché
-  const archives = frais && vientDArchiver(live) ? Math.max(1, (t.archive?.dernier?.n ?? 0) / 6) : 0
+  // valider.py travaille par lot : on étale son dernier lot sur les quelques secondes où il est affiché
+  const archives = frais && passageValider(live) ? Math.max(1, (t.validation?.dernier?.n ?? 0) / 6) : 0
   const fichiers = t?.minio?.fichiers ?? 0
   const somme = (l: number[]) => n(l.reduce((a, b) => a + b, 0))
   // La part de chaque partition, mesurée par live.py ; à défaut, on suppose un partage égal
@@ -50,7 +50,7 @@ export function mesures(live: Live) {
   const valeur: Partial<Record<Noeud, string>> = {
     producer: `${n(ecriture)} msg/s`, kafka: `${somme(gardes)} messages`, stockage: `lag ${n(t?.lag.total)}`, sqlite: `${n(t?.lignes)} lignes`,
     live: `${n(directs)} msg/s`, veille: `${somme(gardesVeille)} messages`, postgres: `${n(t?.mentions)} lignes`,
-    archiver: `lag ${n(t?.archive?.lag.total)}`, minio: t?.minio ? `${n(fichiers)} fichier${fichiers > 1 ? 's' : ''}` : '—',
+    valider: `lag ${n(t?.validation?.lag.total)}`, minio: t?.minio ? `${n(fichiers)} fichier${fichiers > 1 ? 's' : ''}` : '—',
   }
   return { t, ecriture, lecture, directs, bsky, pg, archives, fichiers, gardes, gardesVeille, parts, valeur }
 }

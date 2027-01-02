@@ -12,7 +12,7 @@ const SOL = 0.09                    // hauteur à laquelle roulent les messages
 const HAUT: Record<Noeud, number> = {
   jetstream: 2.75, producer: 2.4, kafka: 1.6, stockage: 2.4, sqlite: 2.75, live: 2.4, navigateur: 3,
   recherche: 2.75, connecteur: 2.45, postgres: 2.75, pgconnecteur: 2.45, veille: 1.65,
-  archiver: 2.45, minio: 2.15,
+  valider: 2.45, minio: 2.15,
 }
 
 // Un soleil bas. Trois lumières presque confondues : leurs ombres se superposent et donnent un bord doux.
@@ -152,7 +152,7 @@ export function SceneMaquette({ live, choix, choisir }: { live: Live; choix: Noe
 
   const forme: Record<Noeud, ReactNode> = {
     jetstream: <Porte />, recherche: <Porte />, postgres: <Silo />, sqlite: <Silo />,
-    producer: <Pavillon />, connecteur: <Pavillon />, pgconnecteur: <Pavillon />, stockage: <Pavillon />, live: <Pavillon />, archiver: <Pavillon />,
+    producer: <Pavillon />, connecteur: <Pavillon />, pgconnecteur: <Pavillon />, stockage: <Pavillon />, live: <Pavillon />, valider: <Pavillon />,
     minio: <Casier fichiers={fichiers} />,
     kafka: <Halle gardes={gardes} />, veille: <Halle gardes={gardesVeille} />,
     navigateur: <Facade valeurs={Array.from({ length: nb }, (_, p) => t?.par_partition_s[p] ?? 0)} />,
@@ -174,7 +174,7 @@ export function SceneMaquette({ live, choix, choisir }: { live: Live; choix: Noe
     <Convoi hauteur={SOL} debit={live.connecte ? 1 : 0} points={[pt('live', 0), pt('navigateur', -0.9)]} />
     <Convoi hauteur={SOL} debit={bsky} points={[pt('recherche', -0.5), pt('connecteur', 0)]} />
     <Convoi hauteur={SOL} debit={pg} points={[pt('postgres', 0.8), pt('pgconnecteur', 0)]} />
-    <Convoi hauteur={SOL} debit={archives} points={[pt('archiver', 0), pt('minio', -1.1)]} />
+    <Convoi hauteur={SOL} debit={archives} points={[pt('valider', 0), pt('minio', -1.1)]} />
     {/* Le producer répartit entre les partitions ; ensuite chaque groupe lit toutes les partitions, à son rythme */}
     {parts.map((part, p) => { const z = zDe(p, nb), sortie = pt('kafka', DEMI, z)
       return <group key={p}>
@@ -186,7 +186,7 @@ export function SceneMaquette({ live, choix, choisir }: { live: Live; choix: Noe
       return <group key={p}>
         <Convoi hauteur={SOL} debit={bsky / nbVeille} points={[pt('connecteur', 0), pt('connecteur', 1), ...nef]} />
         <Convoi hauteur={SOL} debit={pg / nbVeille} points={[pt('pgconnecteur', 0), pt('pgconnecteur', 1), ...nef]} />
-        <Convoi hauteur={SOL} debit={archives / nbVeille} points={[nef[1], pt('archiver', -1), pt('archiver', 0)]} />
+        <Convoi hauteur={SOL} debit={archives / nbVeille} points={[nef[1], pt('valider', -1), pt('valider', 0)]} />
       </group> })}
 
     {(Object.keys(PLACE) as Noeud[]).map(id => <group key={id} position={[PLACE[id][0], 0, PLACE[id][1]]}

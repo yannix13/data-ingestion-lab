@@ -4,6 +4,8 @@ import time
 
 import requests
 
+from journal import noter
+
 A_REESSAYER = {408, 429, 500, 502, 503, 504}             # passager. Les autres 4xx : la même requête échouera pareil
 ATTENTE_MAX = 300                                        # au-delà de 5 min, on abandonne plutôt que de bloquer le script
 
@@ -31,5 +33,5 @@ def get_avec_reprise(url, essais=5, **options):
                     reponse.raise_for_status()
 
         attente += random.uniform(0, 1)                  # jitter : évite que plusieurs clients reviennent au même instant
-        print(f"{raison} : nouvel essai dans {attente:.1f} s ({essai + 1}/{essais})")
+        noter("nouvel_essai", f"{raison} : nouvel essai dans {attente:.1f} s ({essai + 1}/{essais})", "WARNING", raison=raison, essai_http=essai + 1)
         time.sleep(attente)

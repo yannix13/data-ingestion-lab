@@ -8,18 +8,22 @@ Ce qui change par rapport à raw :
 Idempotent : on recalcule tout et on remplace le fichier. Lancé une ou dix fois, le résultat est le même.
 (Possible tant que raw est petit. Avec beaucoup de données, on ne recalculerait que les jours qui ont changé.)
 
-Lancer (depuis la racine du dépôt, .venv activé, bluesky-minio démarré). Airflow le lance aussi, après archiver.py :
+Lancer (depuis la racine du dépôt, .venv activé, bluesky-minio démarré). Airflow le lance aussi, après valider.py :
     python bluesky_project/transformation/silver.py
 """
 import io
 import json
 import os
+import sys
 from datetime import datetime
 from pathlib import Path
 
 import boto3
 import pyarrow as pa
 import pyarrow.parquet as pq
+
+sys.path.append(str(Path(__file__).parent.parent))        # pour trouver journal.py, dans bluesky_project/
+from journal import noter
 
 FICHIER_ENV = Path(__file__).parent.parent / ".env"
 PREFIXE_RAW = "bluesky/veille/"
@@ -94,4 +98,4 @@ if __name__ == "__main__":
     except s3.exceptions.BucketAlreadyOwnedByYou:
         pass
     s3.put_object(Bucket="silver", Key=CLE_SILVER, Body=tampon.getvalue())   # même clé : remplace le fichier précédent
-    print(f"{len(bruts)} messages bruts → {len(lignes)} lignes, dont {sum(l['supprime'] for l in lignes)} supprimée(s) → silver/{CLE_SILVER}")
+    noter("silver_remplace", f"{len(bruts)} messages bruts → {len(lignes)} lignes, dont {sum(l['supprime'] for l in lignes)} supprimée(s) → silver/{CLE_SILVER}", bruts=len(bruts), lignes=len(lignes))

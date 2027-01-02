@@ -252,7 +252,8 @@ python bluesky_project/connecteurs/postgres.py                        # ensuite 
       <div class="etape-tete"><span class="etape-num">16</span><b>Archiver dans MinIO : <code>archiver.py</code> (séance 4)</b>
         <span class="tag t-yaml">YAML</span><span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">31/12</span></div>
       <p class="pourquoi">Kafka efface les messages de <code>bluesky.veille.v1</code> au bout de 7 jours. <code>archiver.py</code> (groupe <code>g_archive</code>) les copie dans un fichier JSON Lines, puis commite.<br>
-        Premier lancement : 688 messages, 651 <code>event_id</code> différents, lag 0. Crash simulé entre le dépôt et le commit : des doublons, aucune perte.</p>
+        Premier lancement : 688 messages, 651 <code>event_id</code> différents, lag 0. Crash simulé entre le dépôt et le commit : des doublons, aucune perte.<br>
+        <b>Le 02/01, ce script a été remplacé par <code>valider.py</code></b> (étape 19), qui fait le même dépôt après avoir trié les messages.</p>
       <pre class="json language-bash">cd bluesky_project &amp;&amp; docker compose up -d minio &amp;&amp; cd ..
 python bluesky_project/consumers/archive/archiver.py                       # archiver les nouveaux messages
 python bluesky_project/consumers/archive/archiver.py --relire 2026-12-31   # relire un jour</pre>
@@ -277,7 +278,7 @@ python bluesky_project/consumers/archive/archiver.py --relire 2026-12-31   # rel
       <div class="etape-emoji">🗓️</div>
       <div class="etape-tete"><span class="etape-num">18</span><b>Tout lancer automatiquement : Airflow (séance 5)</b>
         <span class="tag t-yaml">YAML</span><span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">01/01 → 02/01</span></div>
-      <p class="pourquoi">Le DAG <code>veille</code> lance les quatre scripts dans le bon ordre, à 8 h et 20 h : <code>[bluesky, postgres] &gt;&gt; archiver &gt;&gt; silver</code>.<br>
+      <p class="pourquoi">Le DAG <code>veille</code> lance les quatre scripts dans le bon ordre, à 8 h et 20 h. Ce jour-là : <code>[bluesky, postgres] &gt;&gt; archiver &gt;&gt; silver</code>.<br>
         Panne volontaire (PostgreSQL coupé) : <code>postgres</code> réessaie puis échoue, <code>archiver</code> ne part pas. Après un Clear, tout repasse au vert.<br>
         Clear d'un lancement réussi : <b>0 doublon</b> dans <code>silver</code>.</p>
       <pre class="json language-bash">cd bluesky_project &amp;&amp; docker compose up -d   # puis http://127.0.0.1:8082, utilisateur veille</pre>
@@ -285,11 +286,38 @@ python bluesky_project/consumers/archive/archiver.py --relire 2026-12-31   # rel
     </div>
     <div class="lien"></div>
 
+    <!-- ========== ÉTAPE 19 ========== -->
+    <div class="etape fait" style="--c:var(--red)">
+      <div class="etape-emoji">🛂</div>
+      <div class="etape-tete"><span class="etape-num">19</span><b>Trier avant de stocker : <code>valider.py</code> (séance 7)</b>
+        <span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">02/01</span></div>
+      <p class="pourquoi"><code>valider.py</code> lit <code>bluesky.veille.v1</code>. Message valide : déposé dans <code>raw</code>. Message invalide : envoyé dans la DLQ <b>et</b> en quarantaine, avec le motif. Le DAG devient <code>[bluesky, postgres] &gt;&gt; valider &gt;&gt; silver</code>.<br>
+        Vérifié : 5 messages piégés sur 5 rejetés, aucun des 1 060 vrais messages rejeté à tort.</p>
+      <pre class="json language-bash">python bluesky_project/consumers/validation/envoyer_pieges.py            # 5 messages cassés exprès
+python bluesky_project/consumers/validation/valider.py                   # trier
+python bluesky_project/consumers/validation/valider.py --rejouer 2027-01-02   # après avoir corrigé une règle</pre>
+      <a class="btn-detail" href="notions.html">Notions, §11 →</a>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 20 ========== -->
+    <div class="etape fait" style="--c:var(--yellow)">
+      <div class="etape-emoji">📈</div>
+      <div class="etape-tete"><span class="etape-num">20</span><b>Surveiller : métriques, alertes, logs JSON (séance 6)</b>
+        <span class="tag t-py">Python</span><span class="badge fait">✔ fait</span><span class="date">02/01</span></div>
+      <p class="pourquoi">L'onglet Monitoring du dashboard montre la fraîcheur, le volume, la latence et le taux de rejet, les alertes avec quoi faire, et les logs de tous les scripts.<br>
+        Panne réelle : PostgreSQL coupé → une alerte après le 2ᵉ essai. Rallumé, puis Clear → l'alerte disparaît.</p>
+      <pre class="json language-bash">docker stop bluesky-postgres    # puis « Lancer le DAG » dans le dashboard
+docker start bluesky-postgres   # puis Clear de la tâche dans Airflow</pre>
+      <a class="btn-detail" href="notions.html">Notions, §12 →</a>
+    </div>
+    <div class="lien"></div>
+
     <!-- ========== LA SUITE ========== -->
     <div class="etape afaire suite" style="--c:#64748b">
       <div class="etape-emoji">🗺️</div>
       <div class="etape-tete"><span class="etape-num">…</span><b>La suite</b><span class="badge afaire">○ à faire</span></div>
-      <p class="pourquoi"><b>Cours :</b> <code>valider.py</code>, DLQ et quarantaine (séance 7), puis métriques, alerte et logs JSON (séance 6).<br><b>Projet, en bonus :</b> M4 routage, stats, alertes · M5 performance · M6 robustesse (DLQ, versioning) · M7 reprise après crash (cursor) · M8 bonus.</p>
+      <p class="pourquoi"><b>Cours :</b> révisions du QCM, puis le même modèle sur le projet de groupe Vélib'.<br><b>Projet, en bonus :</b> M4 routage, stats, alertes · M5 performance · M6 robustesse (DLQ, versioning) · M7 reprise après crash (cursor) · M8 bonus.</p>
     </div>
 
   </div>

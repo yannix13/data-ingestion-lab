@@ -168,14 +168,14 @@
   </section>
 
   <!-- ===================== CARTE DU FICHIER ===================== -->
-  <h2>3 · La carte du fichier (476 lignes)</h2>
+  <h2>3 · La carte du fichier (619 lignes)</h2>
   <p class="note">Clique sur un bloc pour voir son code.</p>
   <div class="carte-fichier">
     <div class="bloc-f" onclick="ouvrir('t-entete')"><span class="l">1–40</span><b>Docstring, imports, réglages (TOPIC, GROUPE_SURVEILLE…), onglets, arret</b><span class="t">réglages</span></div>
     <div class="bloc-f" style="--fond:#fff3e8" onclick="ouvrir('t-cat')"><span class="l">48–57</span><b>categorie()</b> — ranger les types d'événements<span class="t">thread Kafka</span></div>
     <div class="bloc-f" style="--fond:var(--p-violet)" onclick="ouvrir('t-stats')"><span class="l">60–141</span><b>class Stats</b> — les compteurs, le verrou, fixer_partitions(), ajouter(), photo()<span class="t">partagé</span></div>
     <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-mes')"><span class="l">144–204</span><b>compter_partitions()</b>, <b>mesurer_broker()</b>, <b>compter_lignes()</b>, <b>compter_mentions()</b>, <b>mesurer_minio()</b><span class="t">surveillance</span></div>
-    <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-lag')"><span class="l">207–249</span><b>mesurer_lag()</b> — appelée 2 fois : <code>g_stockage</code>, puis <code>g_archive</code> ; tout via l'AdminClient<span class="t">surveillance</span></div>
+    <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-lag')"><span class="l">207–249</span><b>mesurer_lag()</b> — appelée 2 fois : <code>g_stockage</code>, puis <code>g_validation</code> ; tout via l'AdminClient<span class="t">surveillance</span></div>
     <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-surv')"><span class="l">252–294</span><b>mesurer_veille()</b>, <b>compter_sources()</b>, <b>lire_dates()</b> — le topic des connecteurs <code>bluesky.py</code> et <code>postgres.py</code>, qui vient d'y écrire, et la date qu'il a notée (30/12)</div>
     <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-surv')"><span class="l">298–357</span><b>surveiller()</b> — la boucle du thread surveillance<span class="t">surveillance</span></div>
     <div class="bloc-f" style="--fond:#fff3e8" onclick="ouvrir('t-lire')"><span class="l">361–395</span><b>lire_kafka()</b> — la boucle du thread Kafka<span class="t">thread Kafka</span></div>
@@ -184,6 +184,15 @@
     <div class="bloc-f" style="--fond:#e6f5ff" onclick="ouvrir('t-conn')"><span class="l">448–460</span><b>connexion(ws)</b> — la route /ws<span class="t">asyncio</span></div>
     <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">428–445</span><b>apercu(cle)</b> — <code>GET /api/fichier</code> : lit un fichier de MinIO au clic, et n'en renvoie que les champs utiles (31/12)<span class="t">thread FastAPI</span></div>
     <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">463–476</span><b>veille_propre()</b> — <code>GET /api/veille</code> : les lignes de la couche silver, pour l'onglet Veille (01/01)<span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#fdf6d8;cursor:default"><span class="l">483–497</span><b>mesurer_silver()</b> — lignes, taille et heure du fichier de <code>silver</code> ; appelée par <code>mesurer_minio()</code> (02/01)<span class="t">surveillance</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">505–517</span><b>appeler_airflow()</b> — un appel à l'API REST d'Airflow, avec un jeton (02/01)<span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">520–527</span><b>etat_dag()</b> — <code>GET /api/dag</code> : l'état des 4 tâches au dernier lancement<span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">530–538</span><b>lancer_dag()</b> — <code>POST /api/dag</code> : le bouton « Lancer le DAG »<span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#fdf6d8;cursor:default"><span class="l">553–565</span><b>mesurer_validation()</b> — le lag de <code>valider.py</code>, la DLQ et la quarantaine (02/01)<span class="t">surveillance</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">568–586</span><b>derniers_rejets()</b> — <code>GET /api/rejets</code> : les 20 derniers messages de la DLQ<span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">590–597</span><b>metriques()</b> — <code>GET /api/metriques</code> : l'onglet Monitoring, calculé dans <code>metriques.py</code><span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">600–608</span><b>alertes_en_cours()</b> — <code>GET /api/alertes</code> : les règles sont dans <code>alertes.py</code><span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">611–619</span><b>logs()</b> — <code>GET /api/logs</code> : les logs JSON de tous les scripts, avec filtres<span class="t">thread FastAPI</span></div>
   </div>
 
   <!-- ===================== PROCESSUS / THREADS ===================== -->

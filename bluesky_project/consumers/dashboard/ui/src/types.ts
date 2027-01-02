@@ -2,6 +2,8 @@
 export type Evt = { p: number; o: number; cat: string; op: string; type: string; did: string; texte: string | null }
 export type LagPartition = { p: number; commit: number | null; fin: number; debut: number; lag: number | null }
 export type Lag = { groupe: string; etat: string; membres: number; partitions: LagPartition[]; total: number | null; consumers?: { id: string; partitions: number[] }[] }
+// valider.py : son lag, son dernier passage, et ce qui a été rejeté (quarantaine null = MinIO injoignable)
+export type Validation = { lag: Lag; rejets: number; dernier: { n: number; rejets: number; a: number } | null; quarantaine: { fichiers: number; a: number | null } | null }
 export type Tick = {
   type: 'tick'; t: number; uptime: number; total: number; msg_s: number
   par_type_s: Record<string, number>; par_type_total: Record<string, number>; par_op_total: Record<string, number>
@@ -16,9 +18,9 @@ export type Tick = {
   // Le topic des connecteurs (absent si live.py n'a pas été relancé depuis le 30/12). null = topic absent
   veille?: { partitions: { p: number; debut: number; fin: number }[]; ajoutes: number; sources?: Record<string, number>; dernier_ajout: { n: number; a: number; sources?: Record<string, number>; par_source?: Record<string, { n: number; a: number }> } | null } | null
   dates?: Record<string, string>  // la date notée par chaque connecteur
-  // archiver.py : le lag de g_archive et son dernier commit (absent si live.py n'a pas été relancé). null = topic absent
-  archive?: { lag: Lag; dernier: { n: number; a: number } | null } | null
-  minio?: { fichiers: number; octets: number; derniers: { cle: string; octets: number; a: number }[] } | null   // null = MinIO injoignable
+  // valider.py (absent si live.py n'a pas été relancé). null = topic absent
+  validation?: Validation | null
+  minio?: { fichiers: number; octets: number; derniers: { cle: string; octets: number; a: number }[]; silver?: { lignes: number; octets: number; a: number; change_a: number | null } | null } | null   // null = MinIO injoignable (silver : pas encore de fichier)
   mentions?: number | null        // lignes de la table PostgreSQL (null = base injoignable)
 }
 

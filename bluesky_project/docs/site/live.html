@@ -168,14 +168,14 @@
   </section>
 
   <!-- ===================== CARTE DU FICHIER ===================== -->
-  <h2>3 · La carte du fichier (476 lignes)</h2>
+  <h2>3 · La carte du fichier (619 lignes)</h2>
   <p class="note">Clique sur un bloc pour voir son code.</p>
   <div class="carte-fichier">
     <div class="bloc-f" onclick="ouvrir('t-entete')"><span class="l">1–40</span><b>Docstring, imports, réglages (TOPIC, GROUPE_SURVEILLE…), onglets, arret</b><span class="t">réglages</span></div>
     <div class="bloc-f" style="--fond:#fff3e8" onclick="ouvrir('t-cat')"><span class="l">48–57</span><b>categorie()</b> — ranger les types d'événements<span class="t">thread Kafka</span></div>
     <div class="bloc-f" style="--fond:var(--p-violet)" onclick="ouvrir('t-stats')"><span class="l">60–141</span><b>class Stats</b> — les compteurs, le verrou, fixer_partitions(), ajouter(), photo()<span class="t">partagé</span></div>
     <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-mes')"><span class="l">144–204</span><b>compter_partitions()</b>, <b>mesurer_broker()</b>, <b>compter_lignes()</b>, <b>compter_mentions()</b>, <b>mesurer_minio()</b><span class="t">surveillance</span></div>
-    <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-lag')"><span class="l">207–249</span><b>mesurer_lag()</b> — appelée 2 fois : <code>g_stockage</code>, puis <code>g_archive</code> ; tout via l'AdminClient<span class="t">surveillance</span></div>
+    <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-lag')"><span class="l">207–249</span><b>mesurer_lag()</b> — appelée 2 fois : <code>g_stockage</code>, puis <code>g_validation</code> ; tout via l'AdminClient<span class="t">surveillance</span></div>
     <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-surv')"><span class="l">252–294</span><b>mesurer_veille()</b>, <b>compter_sources()</b>, <b>lire_dates()</b> — le topic des connecteurs <code>bluesky.py</code> et <code>postgres.py</code>, qui vient d'y écrire, et la date qu'il a notée (30/12)</div>
     <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-surv')"><span class="l">298–357</span><b>surveiller()</b> — la boucle du thread surveillance<span class="t">surveillance</span></div>
     <div class="bloc-f" style="--fond:#fff3e8" onclick="ouvrir('t-lire')"><span class="l">361–395</span><b>lire_kafka()</b> — la boucle du thread Kafka<span class="t">thread Kafka</span></div>
@@ -184,6 +184,15 @@
     <div class="bloc-f" style="--fond:#e6f5ff" onclick="ouvrir('t-conn')"><span class="l">448–460</span><b>connexion(ws)</b> — la route /ws<span class="t">asyncio</span></div>
     <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">428–445</span><b>apercu(cle)</b> — <code>GET /api/fichier</code> : lit un fichier de MinIO au clic, et n'en renvoie que les champs utiles (31/12)<span class="t">thread FastAPI</span></div>
     <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">463–476</span><b>veille_propre()</b> — <code>GET /api/veille</code> : les lignes de la couche silver, pour l'onglet Veille (01/01)<span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#fdf6d8;cursor:default"><span class="l">483–497</span><b>mesurer_silver()</b> — lignes, taille et heure du fichier de <code>silver</code> ; appelée par <code>mesurer_minio()</code> (02/01)<span class="t">surveillance</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">505–517</span><b>appeler_airflow()</b> — un appel à l'API REST d'Airflow, avec un jeton (02/01)<span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">520–527</span><b>etat_dag()</b> — <code>GET /api/dag</code> : l'état des 4 tâches au dernier lancement<span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">530–538</span><b>lancer_dag()</b> — <code>POST /api/dag</code> : le bouton « Lancer le DAG »<span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#fdf6d8;cursor:default"><span class="l">553–565</span><b>mesurer_validation()</b> — le lag de <code>valider.py</code>, la DLQ et la quarantaine (02/01)<span class="t">surveillance</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">568–586</span><b>derniers_rejets()</b> — <code>GET /api/rejets</code> : les 20 derniers messages de la DLQ<span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">590–597</span><b>metriques()</b> — <code>GET /api/metriques</code> : l'onglet Monitoring, calculé dans <code>metriques.py</code><span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">600–608</span><b>alertes_en_cours()</b> — <code>GET /api/alertes</code> : les règles sont dans <code>alertes.py</code><span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">611–619</span><b>logs()</b> — <code>GET /api/logs</code> : les logs JSON de tous les scripts, avec filtres<span class="t">thread FastAPI</span></div>
   </div>
 
   <!-- ===================== PROCESSUS / THREADS ===================== -->
@@ -380,8 +389,8 @@ python bluesky_project/consumers/stockage/consumer.py              # pour voir l
   <pre class="json code-l code-api" data-hl="35,40,44,45">33|TOPIC = &quot;bluesky.jetstream.v1&quot;
 34|TOPIC_VEILLE = &quot;bluesky.veille.v1&quot;      # le topic des deux connecteurs (connecteurs/bluesky.py et postgres.py)
 35|GROUPE_SURVEILLE = &quot;g_stockage&quot;         # le groupe dont on affiche le lag (Salle des machines)
-36|GROUPE_ARCHIVE = &quot;g_archive&quot;            # le groupe de consumers/archive/archiver.py, sur TOPIC_VEILLE
-37|BUCKET = &quot;raw&quot;                          # le bucket MinIO rempli par archiver.py
+36|GROUPE_VALIDATION = &quot;g_validation&quot;      # le groupe de consumers/validation/valider.py, sur TOPIC_VEILLE
+37|BUCKET = &quot;raw&quot;                          # le bucket MinIO rempli par valider.py
 38|GROUPE = &quot;dashboard-live&quot;               # le groupe de CE script
 39|BOOTSTRAP = &quot;localhost:9092&quot;
 40|BASE = Path(__file__).resolve().parents[2] / &quot;data&quot; / &quot;bluesky.db&quot;   # la base écrite par consumers/stockage/consumer.py
@@ -413,8 +422,8 @@ python bluesky_project/consumers/stockage/consumer.py              # pour voir l
 302|    avant = None                                          # (heure, total écrit, total commité) de la mesure précédente
 303|    veille_avant = None                                   # la fin de chaque partition du topic de veille à la mesure précédente
 304|    dernier_ajout = None                                  # {&quot;n&quot;: 38, &quot;a&quot;: heure, &quot;sources&quot;: {…}} : le dernier passage d&#x27;un connecteur
-305|    archive_avant = None                                  # total commité par g_archive à la mesure précédente
-306|    dernier_archivage = None                              # {&quot;n&quot;: 688, &quot;a&quot;: heure} : le dernier commit d&#x27;archiver.py
+305|    validation_avant = None                               # (messages lus, messages rejetés) à la mesure précédente
+306|    dernier_tri = None                                    # {&quot;n&quot;: 38, &quot;rejets&quot;: 2, &quot;a&quot;: heure} : le dernier passage de valider.py
 307|    joignable = True
 308|    while not arret.is_set():
 309|        lignes, dates, mentions = compter_lignes(), lire_dates(), compter_mentions()   # à part : lisibles même si Kafka est arrêté
@@ -564,7 +573,7 @@ thread Kafka   : réécrit 300 + 1 = 301           ← la remise à zéro est é
 126|                &quot;veille&quot;: self.veille,
 127|                &quot;dates&quot;: self.dates,
 128|                &quot;mentions&quot;: self.mentions,
-129|                &quot;archive&quot;: self.archive,
+129|                &quot;validation&quot;: self.validation,
 130|                &quot;minio&quot;: self.minio,
 131|                # L&#x27;âge de la mesure : si Kafka tombe, les valeurs ci-dessus restent figées, mais l&#x27;âge augmente.
 132|                &quot;mesure_age&quot;: round(time.time() - self.mesure_a, 1) if self.mesure_a else None,
@@ -697,8 +706,8 @@ thread Kafka   : réécrit 300 + 1 = 301           ← la remise à zéro est é
 302|    avant = None                                          # (heure, total écrit, total commité) de la mesure précédente
 303|    veille_avant = None                                   # la fin de chaque partition du topic de veille à la mesure précédente
 304|    dernier_ajout = None                                  # {&quot;n&quot;: 38, &quot;a&quot;: heure, &quot;sources&quot;: {…}} : le dernier passage d&#x27;un connecteur
-305|    archive_avant = None                                  # total commité par g_archive à la mesure précédente
-306|    dernier_archivage = None                              # {&quot;n&quot;: 688, &quot;a&quot;: heure} : le dernier commit d&#x27;archiver.py
+305|    validation_avant = None                               # (messages lus, messages rejetés) à la mesure précédente
+306|    dernier_tri = None                                    # {&quot;n&quot;: 38, &quot;rejets&quot;: 2, &quot;a&quot;: heure} : le dernier passage de valider.py
 307|    joignable = True
 308|    while not arret.is_set():
 309|        lignes, dates, mentions = compter_lignes(), lire_dates(), compter_mentions()   # à part : lisibles même si Kafka est arrêté
@@ -719,15 +728,15 @@ thread Kafka   : réécrit 300 + 1 = 301           ← la remise à zéro est é
 324|            avant = maintenant
 325|            # Le topic de veille : le connecteur écrit en une fois puis s&#x27;arrête, on garde donc son dernier ajout
 326|            partitions = mesurer_veille(admin)
-327|            veille = archive = None
+327|            veille = validation = None
 328|            if partitions is not None:
-329|                # archiver.py : ses commits ont-ils avancé ? (jamais commité = il part du début de la partition)
-330|                lag_archive = mesurer_lag(admin, TOPIC_VEILLE, GROUPE_ARCHIVE)
-331|                commite = sum(x[&quot;debut&quot;] if x[&quot;commit&quot;] is None else x[&quot;commit&quot;] for x in lag_archive[&quot;partitions&quot;])
-332|                if archive_avant is not None and commite &gt; archive_avant:
-333|                    dernier_archivage = {&quot;n&quot;: commite - archive_avant, &quot;a&quot;: time.time()}
-334|                archive_avant = commite
-335|                archive = {&quot;lag&quot;: lag_archive, &quot;dernier&quot;: dernier_archivage}
+329|                # valider.py : ses commits ont-ils avancé ? Si oui, il vient de passer : combien de messages lus, dont combien rejetés
+330|                validation = mesurer_validation(admin)
+331|                lus, rejets = sum(x[&quot;debut&quot;] if x[&quot;commit&quot;] is None else x[&quot;commit&quot;] for x in validation[&quot;lag&quot;][&quot;partitions&quot;]), validation[&quot;rejets&quot;]
+332|                if validation_avant is not None and lus &gt; validation_avant[0]:
+333|                    dernier_tri = {&quot;n&quot;: lus - validation_avant[0], &quot;rejets&quot;: rejets - validation_avant[1], &quot;a&quot;: time.time()}
+334|                validation_avant = (lus, rejets)
+335|                validation[&quot;dernier&quot;] = dernier_tri
 336|                ajoutes, sources = 0, {}
 337|                if veille_avant is not None:
 338|                    ajoutes = sum(x[&quot;fin&quot;] for x in partitions) - sum(veille_avant.values())
@@ -738,7 +747,7 @@ thread Kafka   : réécrit 300 + 1 = 301           ← la remise à zéro est é
 343|                veille = {&quot;partitions&quot;: partitions, &quot;ajoutes&quot;: max(0, ajoutes), &quot;sources&quot;: sources, &quot;dernier_ajout&quot;: dernier_ajout}
 344|            with stats.verrou:
 345|                stats.broker, stats.lag, stats.debits, stats.mesure_a = broker, lag, debits, time.time()
-346|                stats.veille, stats.archive = veille, archive
+346|                stats.veille, stats.validation = veille, validation
 347|            if not joignable:
 348|                print(&quot;[surveillance] Kafka répond de nouveau&quot;)
 349|            joignable = True
