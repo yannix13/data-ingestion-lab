@@ -5,6 +5,7 @@ Lancer (depuis la racine du dépôt, .venv activé, bluesky-kafka démarré, top
     python bluesky_project/connecteurs/bluesky.py kafka                        # ensuite : la date est lue dans le fichier d'état
 Attention : chaque lancement fait une connexion au compte, et Bluesky en accepte 10 par 24 h.
 """
+import os
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -80,7 +81,7 @@ if __name__ == "__main__":
     if len(sys.argv) not in (2, 3):
         sys.exit("Usage : python bluesky_project/connecteurs/bluesky.py <mot> [date UTC, ex. 2026-12-27T14:14:29Z]")
     producer = Producer({
-        "bootstrap.servers": "localhost:9092",
+        "bootstrap.servers": os.environ.get("KAFKA_ADRESSE", "localhost:9092"),   # réglée par Docker quand c'est Airflow qui lance
         "broker.address.family": "v4",
         "partitioner": "murmur2_random",
         "enable.idempotence": True,

@@ -213,3 +213,39 @@ Prochaine action : créer le topic, lancer `--duree 30`.
 - Tests sur un Kafka temporaire (port 19092) : `kill -9` de 2 consumers → groupe encore STABLE, lag qui monte, puis EMPTY après expiration de la session ; arrêt / relance du broker → rouge, puis reprise.
 - Bug trouvé : après la relance du broker, l'ancien `AdminClient` répond à `list_topics` mais plus aux demandes sur le groupe (`TimeoutError`) → client recréé après chaque échec.
 - Doc : `docs/site/live.html` (schéma, threads, chronologie, tick, propriétés de `stats`, modales) recalée sur les 313 lignes.
+
+### 26-30/12 : séance 3 — le connecteur REST
+
+- `connecteurs/base.py` (`BaseConnector` : `extract()`, `to_event()`, `run()`), `bluesky.py` (`searchPosts`, pagination par curseur, date par mot, marge de 1 h), `reseau.py` (reprise sur erreur), 11 tests. Topic `bluesky.veille.v1` (3 partitions). Commit `fe3739e`.
+
+### 31/12 : séance 4 — le connecteur PostgreSQL
+
+- `docker-compose.yml` : service `postgres` (`bluesky-postgres`, `127.0.0.1:5432`, `mem_limit: 256m`) ; table `mentions` dans `postgres/01_mentions.sql`.
+- `connecteurs/postgres.py` : même `BaseConnector`, même enveloppe, même topic. Insertion → seule la nouvelle ligne part (avant l'ajout de la marge) ; `DELETE` → 0 message ; soft delete → `mention.supprimee`. Marge de 5 min ajoutée ensuite.
+- Dashboard : colonnes, consumer groups et partitions, bouton « Voir les détails », vignette de rebalance, cases PostgreSQL et `postgres.py`. `live.py` lit le champ `source` des nouveaux messages pour savoir quel connecteur a écrit.
+- Site : `architecture.html` remise à jour (elle était restée à M1) : étapes M0-M3, S3, S4, lag de `g_stockage`, labos `kill -9`, ajout de consumer et connecteurs. `cheminement.html` : étapes 13 à 15. Notions §5 et §8e.
+- Site : nouvelle partie **Anatomie** (`docs/site/anatomie.html`), six machines isométriques animées avec un menu déroulant :
+  vue d'ensemble, `producer.py`, topic / lag / rebalance, `consumer.py` et SQLite, connecteurs, `live.py`. **Simulation** pour l'instant.
+  Dessin : bibliothèque Anatomy (MIT), copiée dans `docs/site/anatomie/kit.js` ; une figure = un fichier `fig-*.js`.
+  Débits repris des mesures (440 msg/s, 110 avec 1 consumer, 195 avec 3) ; les autres nombres de consumers sont estimés.
+  Si Yannis valide : brancher les figures sur le tick de `live.py`.
+
+### 31/12 : séance 4 — archivage dans MinIO
+
+- `docker-compose.yml` : service `minio` (`bluesky-minio`, API `127.0.0.1:9002`, page web `127.0.0.1:9001`, `mem_limit: 512m`, `MINIO_PASSWORD` dans `.env`).
+- `consumers/archive/archiver.py` : groupe `g_archive`, batch. Lit les nouveaux messages de `bluesky.veille.v1`, dépose un fichier JSON Lines dans `raw/bluesky/veille/date=…/`, puis commite. `--relire AAAA-MM-JJ` relit un jour.
+- Premier lancement réel : 688 messages (680 `bluesky-recherche`, 8 `postgres-mentions`), 651 `event_id` différents, lag 0. Testé sur un groupe et un bucket temporaires : crash entre dépôt et commit → doublons, pas de perte ; relance sans nouveauté → pas de fichier ; Kafka injoignable → erreur claire.
+- Dashboard, onglet Architecture : cases `archiver.py` et MinIO, liste des fichiers, et contenu lisible au clic (`GET /api/fichier` dans `live.py`). Vue 3D : `archiver.py` et MinIO ajoutés (une plaque = un fichier), sol découpé en cinq colonnes.
+- Site : `architecture.html`, `cheminement.html` (étape 16), `notions.html` (§9), `live.html` recalée.
+- **Prochaine action :** formats CSV / JSON Lines / Parquet, puis Airflow (séance 5).
+
+
+### 01/01 : séance 5 — Airflow, couche silver, onglet Veille
+
+- `airflow/` : `Dockerfile` (Airflow 3.4.1 + `confluent-kafka`), DAG `essai` et `veille` : `[bluesky, postgres] >> archiver >> silver`, à 8 h et 20 h (Paris) à partir du 02/01.
+- 02/01 : nouveaux essais réglés par tâche. `bluesky` : 3 essais, backoff 2 à 4 min puis 4 à 8 ; `postgres` et `archiver` : 2 essais à 1 min ; `silver` : 1 seul. Dans Airflow 3.4.1, `retry_exponential_backoff` est un multiplicateur : `2.0`, car `True` (version du cours) n'a aucun effet.
+- Panne volontaire : PostgreSQL coupé → `postgres` réessaie 1 fois puis échoue, `archiver` en `upstream_failed`, `bluesky` non touchée. Clear de `postgres` + tâches en aval → lancement vert sans relancer `bluesky`.
+- `transformation/silver.py` : `raw` → une ligne par post ou mention, en Parquet (843 → 772). Testé depuis le Mac et depuis le conteneur Airflow ; première exécution dans le DAG le 02/01.
+- 02/01 : site à jour avec silver et Airflow : `architecture.html` (case silver, bouton du DAG), `cheminement.html` (étapes 17 et 18), `notions.html` (§8f et §10).
+- 02/01 : idempotence prouvée (Clear d'un lancement réussi : 0 doublon dans `silver`), résultat dans `README.md`.
+- Dashboard : onglet « Veille » (publications par jour, recherche, filtres), pointillés qui tournent autour des cases où des données passent.

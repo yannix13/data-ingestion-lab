@@ -25,6 +25,13 @@
       <a href="live.html" style="--c:#14b8a6"><i></i>A3 — live.py, le backend de l'interface</a>
       <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
       <a href="notions.html" class="actif" style="--c:var(--orange)"><i></i>Notions</a>
+      <div class="dd-titre">Anatomie : l'app en machines</div>
+      <a href="anatomie.html#ensemble" style="--c:var(--green)"><i></i>Vue d'ensemble</a>
+      <a href="anatomie.html#producer" style="--c:var(--violet)"><i></i>producer.py</a>
+      <a href="anatomie.html#topic" style="--c:var(--sky)"><i></i>Topic, lag et rebalance</a>
+      <a href="anatomie.html#stockage" style="--c:var(--pink)"><i></i>consumer.py et SQLite</a>
+      <a href="anatomie.html#connecteurs" style="--c:var(--orange)"><i></i>Les connecteurs</a>
+      <a href="anatomie.html#live" style="--c:var(--teal)"><i></i>live.py</a>
     </div>
   </div>
 </nav>
@@ -157,7 +164,15 @@ g_alertes  : 2 consumers  → P0-P2 / P3-P5</pre>
   "before": { "id": 42, "statut": "en_attente" },
   "after":  { "id": 42, "statut": "payée" } }</pre>
   <p class="note">Au démarrage, Debezium fait un <b>snapshot</b> (copie de l'état actuel) puis suit le journal : c'est la réponse au problème de l'« état de départ »
-    (page API exploration, section 7). Lien avec le <b>pattern outbox</b> : on écrit l'événement dans une table de la base, Debezium le publie dans Kafka. Séance 3 du cours.</p>
+    (page API exploration, section 7). Lien avec le <b>pattern outbox</b> : on écrit l'événement dans une table de la base, Debezium le publie dans Kafka. CDC : séance 4 du cours.</p>
+
+  <table>
+    <tr><th>À retenir</th><th></th></tr>
+    <tr><td><b>Un topic par table</b></td><td>clé Kafka = clé primaire : tous les changements d'une ligne vont dans la même partition, dans l'ordre</td></tr>
+    <tr><td><b>Le consumer applique l'opération</b></td><td><code>c</code> / <code>u</code> → insérer ou remplacer (<i>upsert</i>) ; <code>d</code> → supprimer par <code>id</code></td></tr>
+    <tr><td><b><code>before</code> avec PostgreSQL</b></td><td>vide sur un <code>UPDATE</code> ordinaire, seulement la clé primaire sur un <code>DELETE</code> ; toute la ligne si la table est en <code>REPLICA IDENTITY FULL</code></td></tr>
+    <tr><td><b>Source / sink connector</b></td><td><i>source</i> : d'un système vers Kafka (Debezium) ; <i>sink</i> : de Kafka vers un système. Ils se configurent et tournent dans <b>Kafka Connect</b></td></tr>
+  </table>
 
   <!-- ===================== 6. RÉPLICATION ===================== -->
   <h2><span class="num" style="--c:var(--teal)">6</span>Réplication : leader, LEO, high watermark, ISR</h2>
@@ -333,6 +348,7 @@ PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG       (relevé pendant le 1er pas
     <tr><td><b>un numéro de page</b></td><td><code>?page=2</code></td></tr>
     <tr><td><b>un offset</b></td><td><code>?offset=100&amp;limit=100</code></td></tr>
     <tr><td><b>un curseur</b> (Bluesky)</td><td>« la suite après ce jeton »</td></tr>
+    <tr><td><b>l'en-tête <code>Link</code></b></td><td>l'API donne l'URL de la page suivante dans la réponse : <code>Link: &lt;url&gt;; rel="next"</code></td></tr>
   </table>
   <p class="note">Le mot « curseur » apparaît dans les deux tableaux. Notre connecteur utilise la <b>date</b> d'un jour à l'autre, et le <b>curseur</b> d'une page à la suivante.</p>
 
@@ -342,6 +358,77 @@ PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG       (relevé pendant le 1er pas
   <h3>8d. Reprendre un peu avant : la fenêtre de recouvrement</h3>
   <p>En data, on appelle ça une <b>fenêtre de recouvrement</b> (<i>overlap window</i> ou <i>lookback window</i>) : on relit exprès un peu du passé pour attraper les <b>données en retard</b> (<i>late-arriving data</i>).</p>
   <p>Dans <code>bluesky.py</code>, <code>marge</code> vaut 1 h : date notée 04:51 → on redemande depuis 03:51. Certains posts apparaissent dans la recherche jusqu'à 31 min après leur publication (mesuré sur 145 posts). Les posts relus sont des doublons, repérés par <code>event_id</code>.</p>
+
+  <h3>8e. Lire une base avec <code>updated_at</code> : trois pièges</h3>
+  <p><code>postgres.py</code> demande <code>WHERE updated_at &gt; (date notée − marge)</code>. Trois cas où une ligne peut être ratée, <b>sans aucune erreur affichée</b> :</p>
+  <table>
+    <tr><th>Piège</th><th>Ce qui se passe</th><th>Solution</th></tr>
+    <tr><td><b>Suppression invisible</b></td><td>après un <code>DELETE</code>, la ligne n'est plus dans la table : le <code>SELECT</code> ne peut pas la renvoyer, et Kafka garde l'ancien message</td><td><b>soft delete</b> (remplir <code>deleted_at</code> <b>et</b> <code>updated_at</code>) ou CDC (§5)</td></tr>
+    <tr><td><b>Transaction lente</b></td><td>ligne insérée à 10:00, validée à 10:03 ; le connecteur passe à 10:02 et note 10:01 → elle apparaît derrière lui</td><td><b>marge</b> (5 min ici) + dédoublonnage par <code>event_id</code></td></tr>
+    <tr><td><b>Dates identiques</b></td><td>lecture par lots avec <code>LIMIT</code> : le lot s'arrête entre deux lignes de 10:01, la suite demande <code>&gt; 10:01</code></td><td>retenir <code>(updated_at, id)</code> : on reprend à la ligne exacte, sans rien relire</td></tr>
+  </table>
+  <p class="note">Vérifié en vrai le 31/12 : <code>DELETE</code> → <code>0 reçus</code> ; soft delete → <code>1 livrés</code>, avec le type <code>mention.supprimee</code>. <code>postgres.py</code> lit tout en une seule requête, sans <code>LIMIT</code> : le troisième piège ne le concerne pas.</p>
+
+  <h3>8f. S'authentifier : API Key ou OAuth2</h3>
+  <p><b>API Key</b> : une clé fixe, envoyée dans un en-tête à chaque appel. <b>OAuth2 client credentials</b> (programme sans utilisateur) : un <code>POST</code> avec <code>client_id</code> et <code>client_secret</code> donne un <code>access_token</code> temporaire, à renouveler avant <code>expires_in</code>. Dans les deux cas, les secrets restent dans des variables d'environnement.</p>
+
+  <h2><span class="num" style="--c:var(--green)">9</span>Stockage objet et data lake (MinIO, S3)</h2>
+  <p>Un topic garde ses messages un temps limité (7 jours pour <code>bluesky.veille.v1</code>). Pour les garder longtemps, on les copie dans des <b>fichiers</b>, sur un serveur prévu pour ça.
+    <b>MinIO</b> a la même API que <b>Amazon S3</b> : le même code boto3 marche sur les deux, en changeant <code>endpoint_url</code> et les identifiants.</p>
+  <table>
+    <tr><th>Mot</th><th>Sens</th><th>Chez nous</th></tr>
+    <tr><td><b>Bucket</b></td><td>l'espace qui contient les fichiers</td><td><code>raw</code></td></tr>
+    <tr><td><b>Clé</b></td><td>le nom complet du fichier. Pas de vrais dossiers : les <code>/</code> font partie du nom</td><td><code>bluesky/veille/date=2026-12-31/messages-20h30m21.jsonl</code></td></tr>
+    <tr><td><b>Objet</b></td><td>le fichier lui-même. Déposer deux fois la même clé <b>remplace</b> le premier</td><td>un fichier par lancement, d'où l'heure dans le nom</td></tr>
+    <tr><td><b>Partition par date</b></td><td><code>date=…</code> dans la clé : pour lire un jour, on n'ouvre que ses fichiers. Rien à voir avec les partitions Kafka</td><td>le jour de l'<b>archivage</b> (UTC), pas la date du post</td></tr>
+    <tr><td><b>Data lake</b></td><td>l'ensemble de ces fichiers, gardés longtemps</td><td>deux zones : <code>raw</code> et <code>silver</code></td></tr>
+  </table>
+  <h3>Pourquoi garder les données brutes</h3>
+  <p>La zone <b>raw</b> (ou <b>bronze</b>) contient les messages tels qu'ils sont arrivés, doublons compris. Les versions nettoyées vont dans d'autres zones, souvent appelées <b>silver</b> puis <b>gold</b>.
+    Si le nettoyage a un bug, on le corrige et on repart de <code>raw</code>, sans redemander les données à la source.</p>
+  <p>Chez nous : <code>transformation/silver.py</code> lit tout <code>raw</code>, garde la dernière version de chaque post ou mention, et remplace <code>silver/veille/messages.parquet</code>.
+    Le 01/01 : 843 messages bruts → 772 lignes, 2,5 Mo → 0,15 Mo. Il est <b>idempotent</b> : il recalcule tout et remplace le fichier, donc le relancer ne change rien.</p>
+  <h3>CSV, JSON Lines ou Parquet</h3>
+  <p>Mesuré le 01/01 sur 326 305 événements, avec les 5 mêmes colonnes. « Compter » = nombre d'événements par type.</p>
+  <table>
+    <tr><th>Format</th><th>Taille</th><th>Compter</th><th>Quand</th><th>Limite</th></tr>
+    <tr><td><b>CSV</b></td><td>56,5 Mo</td><td>466 ms</td><td>échanger un tableau simple</td><td>tout est du texte, <code>null</code> devient une chaîne vide</td></tr>
+    <tr><td><b>JSON Lines</b></td><td>80,3 Mo</td><td>409 ms</td><td>données brutes, messages imbriqués (<code>raw</code>)</td><td>noms de champs répétés à chaque ligne</td></tr>
+    <tr><td><b>Parquet</b></td><td>33,0 Mo</td><td>9 ms</td><td>analyser beaucoup de lignes sur peu de colonnes (silver)</td><td>illisible dans un éditeur, pas fait pour ajouter une ligne</td></tr>
+  </table>
+  <p>Parquet est <b>colonnaire</b> : il range les données colonne par colonne. Pour compter les types, il lit 0,18 Mo sur 33.</p>
+  <h3>Déposer, puis commiter</h3>
+  <p>Même règle qu'au §7 : <code>put_object()</code> <b>puis</b> <code>commit()</code>. Vérifié : un crash entre les deux donne un deuxième fichier avec les mêmes 688 messages. On dédoublonne à la lecture, avec <code>event_id</code>.</p>
+
+  <h2><span class="num" style="--c:var(--sky)">10</span>Orchestration avec Airflow</h2>
+  <p>Airflow lance nos scripts à l'heure prévue, dans le bon ordre, et réessaie ceux qui échouent. Il ne transporte pas les données : c'est le rôle de Kafka et de MinIO.</p>
+  <pre class="json">[bluesky, postgres] &gt;&gt; archiver &gt;&gt; silver      ← airflow/dags/veille.py, à 8 h et 20 h</pre>
+  <table>
+    <tr><th>Mot</th><th>Sens</th></tr>
+    <tr><td><b>DAG</b></td><td>l'ensemble des tâches et leur ordre, sans boucle</td></tr>
+    <tr><td><b>Fan-out / fan-in</b></td><td>plusieurs tâches en parallèle, puis une tâche qui les attend toutes</td></tr>
+    <tr><td><b><code>catchup</code></b></td><td><code>False</code> : on ne rejoue pas tous les passages manqués, seulement le dernier</td></tr>
+    <tr><td><b>Clear</b></td><td>effacer l'état d'une tâche pour qu'Airflow la relance</td></tr>
+    <tr><td><b>Backfill</b></td><td>lancer le DAG sur des dates passées</td></tr>
+    <tr><td><b>TaskFlow, XCom</b></td><td><code>@task</code> transforme une fonction en tâche ; ce qu'elle retourne passe à la suivante par XCom (un nombre ou un chemin, pas les données)</td></tr>
+  </table>
+  <h3>10a. Quand une tâche démarre : les trigger rules</h3>
+  <table>
+    <tr><th>Règle</th><th>La tâche démarre si…</th></tr>
+    <tr><td><code>all_success</code> (défaut)</td><td>toutes les tâches d'avant ont réussi. Sinon : <code>upstream_failed</code></td></tr>
+    <tr><td><code>one_failed</code></td><td>au moins une a échoué</td></tr>
+    <tr><td><code>all_done</code></td><td>toutes sont terminées, réussies ou non</td></tr>
+    <tr><td><code>none_failed_min_one_success</code></td><td>aucune n'a échoué et au moins une a réussi</td></tr>
+  </table>
+  <p>Après un <code>@task.branch</code>, la branche non choisie est <code>skipped</code>. La tâche qui réunit les branches a donc besoin de <code>none_failed_min_one_success</code> : avec <code>all_success</code>, elle ne s'exécute pas.</p>
+  <h3>10b. Réessayer, ou pas</h3>
+  <p>On réessaie une erreur <b>transitoire</b> (coupure réseau, 5xx, timeout), pas une erreur <b>déterministe</b> (400, 401, 403, bug). Chez nous : 3 essais pour <code>bluesky</code> (Internet), 2 pour <code>postgres</code> et <code>archiver</code>, 1 pour <code>silver</code> (calcul).</p>
+  <div class="alerte" style="--c:var(--orange)"><b>Deux différences entre le cours et notre Airflow 3.4.1.</b> Au QCM, répondre comme le cours.<br>
+    <b>Backoff :</b> le cours écrit <code>retry_exponential_backoff=True</code>. Ici c'est un multiplicateur, et <code>True</code> vaut 1 : l'attente ne grandit pas. On écrit <code>2.0</code>.<br>
+    <b><code>logical_date</code> :</b> dans le cours, le lancement <code>@hourly</code> de 9 h traite 8 h-9 h et porte la date 8 h. Ici, le passage planifié à 8 h porte la date 8 h.</div>
+  <h3>10c. Idempotence</h3>
+  <p>Relancer une tâche donne le même résultat, sans doublon. Trois techniques : écraser la partition du jour, UPSERT sur une clé, identifiant calculé (<code>event_id</code>).</p>
+  <p class="note">Vérifié le 02/01 par un Clear du DAG entier : <code>raw</code> 1 039 → 1 047 messages (7 relus, 1 nouveau), <code>silver</code> 962 → 963 lignes, 0 doublon.</p>
 </main>
 
 <script>

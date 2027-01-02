@@ -93,6 +93,13 @@
       <a href="live.html" class="actif" style="--c:#14b8a6"><i></i>A3 — live.py, le backend de l'interface</a>
       <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
       <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+      <div class="dd-titre">Anatomie : l'app en machines</div>
+      <a href="anatomie.html#ensemble" style="--c:var(--green)"><i></i>Vue d'ensemble</a>
+      <a href="anatomie.html#producer" style="--c:var(--violet)"><i></i>producer.py</a>
+      <a href="anatomie.html#topic" style="--c:var(--sky)"><i></i>Topic, lag et rebalance</a>
+      <a href="anatomie.html#stockage" style="--c:var(--pink)"><i></i>consumer.py et SQLite</a>
+      <a href="anatomie.html#connecteurs" style="--c:var(--orange)"><i></i>Les connecteurs</a>
+      <a href="anatomie.html#live" style="--c:var(--teal)"><i></i>live.py</a>
     </div>
   </div>
 </nav>
@@ -161,19 +168,22 @@
   </section>
 
   <!-- ===================== CARTE DU FICHIER ===================== -->
-  <h2>3 · La carte du fichier (313 lignes)</h2>
+  <h2>3 · La carte du fichier (476 lignes)</h2>
   <p class="note">Clique sur un bloc pour voir son code.</p>
   <div class="carte-fichier">
-    <div class="bloc-f" onclick="ouvrir('t-entete')"><span class="l">1–36</span><b>Docstring, imports, réglages (TOPIC, GROUPE_SURVEILLE…), onglets, arret</b><span class="t">réglages</span></div>
-    <div class="bloc-f" style="--fond:#fff3e8" onclick="ouvrir('t-cat')"><span class="l">39–48</span><b>categorie()</b> — ranger les types d'événements<span class="t">thread Kafka</span></div>
-    <div class="bloc-f" style="--fond:var(--p-violet)" onclick="ouvrir('t-stats')"><span class="l">51–122</span><b>class Stats</b> — les compteurs, le verrou, fixer_partitions(), ajouter(), photo()<span class="t">partagé</span></div>
-    <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-mes')"><span class="l">125–147</span><b>compter_partitions()</b>, <b>mesurer_broker()</b>, <b>compter_lignes()</b><span class="t">surveillance</span></div>
-    <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-lag')"><span class="l">150–192</span><b>mesurer_lag()</b> — tout via l'AdminClient<span class="t">surveillance</span></div>
-    <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-surv')"><span class="l">196–230</span><b>surveiller()</b> — la boucle du thread surveillance<span class="t">surveillance</span></div>
-    <div class="bloc-f" style="--fond:#fff3e8" onclick="ouvrir('t-lire')"><span class="l">234–268</span><b>lire_kafka()</b> — la boucle du thread Kafka<span class="t">thread Kafka</span></div>
-    <div class="bloc-f" style="--fond:#e6f5ff" onclick="ouvrir('t-emet')"><span class="l">272–281</span><b>emetteur()</b> — un tick par seconde<span class="t">asyncio</span></div>
-    <div class="bloc-f" style="--fond:#e6f5ff" onclick="ouvrir('t-life')"><span class="l">284–298</span><b>lifespan()</b> + <code>app = FastAPI(…)</code><span class="t">asyncio</span></div>
-    <div class="bloc-f" style="--fond:#e6f5ff" onclick="ouvrir('t-conn')"><span class="l">301–313</span><b>connexion(ws)</b> — la route /ws<span class="t">asyncio</span></div>
+    <div class="bloc-f" onclick="ouvrir('t-entete')"><span class="l">1–40</span><b>Docstring, imports, réglages (TOPIC, GROUPE_SURVEILLE…), onglets, arret</b><span class="t">réglages</span></div>
+    <div class="bloc-f" style="--fond:#fff3e8" onclick="ouvrir('t-cat')"><span class="l">48–57</span><b>categorie()</b> — ranger les types d'événements<span class="t">thread Kafka</span></div>
+    <div class="bloc-f" style="--fond:var(--p-violet)" onclick="ouvrir('t-stats')"><span class="l">60–141</span><b>class Stats</b> — les compteurs, le verrou, fixer_partitions(), ajouter(), photo()<span class="t">partagé</span></div>
+    <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-mes')"><span class="l">144–204</span><b>compter_partitions()</b>, <b>mesurer_broker()</b>, <b>compter_lignes()</b>, <b>compter_mentions()</b>, <b>mesurer_minio()</b><span class="t">surveillance</span></div>
+    <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-lag')"><span class="l">207–249</span><b>mesurer_lag()</b> — appelée 2 fois : <code>g_stockage</code>, puis <code>g_archive</code> ; tout via l'AdminClient<span class="t">surveillance</span></div>
+    <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-surv')"><span class="l">252–294</span><b>mesurer_veille()</b>, <b>compter_sources()</b>, <b>lire_dates()</b> — le topic des connecteurs <code>bluesky.py</code> et <code>postgres.py</code>, qui vient d'y écrire, et la date qu'il a notée (30/12)</div>
+    <div class="bloc-f" style="--fond:#fdf6d8" onclick="ouvrir('t-surv')"><span class="l">298–357</span><b>surveiller()</b> — la boucle du thread surveillance<span class="t">surveillance</span></div>
+    <div class="bloc-f" style="--fond:#fff3e8" onclick="ouvrir('t-lire')"><span class="l">361–395</span><b>lire_kafka()</b> — la boucle du thread Kafka<span class="t">thread Kafka</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff" onclick="ouvrir('t-emet')"><span class="l">399–408</span><b>emetteur()</b> — un tick par seconde<span class="t">asyncio</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff" onclick="ouvrir('t-life')"><span class="l">411–425</span><b>lifespan()</b> + <code>app = FastAPI(…)</code><span class="t">asyncio</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff" onclick="ouvrir('t-conn')"><span class="l">448–460</span><b>connexion(ws)</b> — la route /ws<span class="t">asyncio</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">428–445</span><b>apercu(cle)</b> — <code>GET /api/fichier</code> : lit un fichier de MinIO au clic, et n'en renvoie que les champs utiles (31/12)<span class="t">thread FastAPI</span></div>
+    <div class="bloc-f" style="--fond:#e6f5ff;cursor:default"><span class="l">463–476</span><b>veille_propre()</b> — <code>GET /api/veille</code> : les lignes de la couche silver, pour l'onglet Veille (01/01)<span class="t">thread FastAPI</span></div>
   </div>
 
   <!-- ===================== PROCESSUS / THREADS ===================== -->
@@ -186,30 +196,30 @@
   <div class="proc">
     <span class="etiq">⚙️ PROCESSUS · uvicorn live:app · port 8001</span>
     <div class="memoire" onclick="ouvrir('t-stats')"><b>Mémoire partagée</b> (visible par tous les threads) : <code>stats</code> 🔒 · <code>onglets</code> · <code>arret</code>
-      <small style="display:block;color:var(--muted)">créés une seule fois à l'import du fichier (lignes 35, 36, 122). <code>stats</code> est modifié par plusieurs threads, d'où le verrou.</small></div>
+      <small style="display:block;color:var(--muted)">créés une seule fois à l'import du fichier (lignes 44, 45, 141). <code>stats</code> est modifié par plusieurs threads, d'où le verrou.</small></div>
     <div class="threads">
       <div class="th" style="--c:#0ea5e9">
         <span class="etiq">🧵 Thread principal · boucle asyncio</span>
-        <div class="tache" style="--c:#0ea5e9" onclick="ouvrir('t-life')"><span class="r">au démarrage et à l'arrêt</span><b>lifespan()</b> 285–295
-          <ul><li><code>create_task(emetteur())</code> 286</li><li><code>thread.start()</code> 290, deux fois → fait naître les threads kafka et surveillance</li><li><code>yield</code> 291 · à l'arrêt : <code>arret.set()</code>, <code>join</code>, <code>cancel</code></li></ul></div>
-        <div class="tache" style="--c:#0ea5e9" onclick="ouvrir('t-emet')"><span class="r">tâche · 1 seule</span><b>emetteur()</b> 272–281
-          <div class="boucle">boucle, 1 fois/s :<ul><li><code>asyncio.sleep(1)</code> 275</li><li><code>stats.photo()</code> 🔒 276</li><li><code>send_text</code> à chaque onglet 279</li></ul></div></div>
-        <div class="tache" style="--c:#0ea5e9" onclick="ouvrir('t-conn')"><span class="r">tâche · 1 par onglet ouvert</span><b>connexion(ws)</b> 302–313
-          <ul><li>range l'onglet dans <code>onglets</code></li><li>attend ce que dit l'onglet (308), sans rien bloquer</li></ul></div>
+        <div class="tache" style="--c:#0ea5e9" onclick="ouvrir('t-life')"><span class="r">au démarrage et à l'arrêt</span><b>lifespan()</b> 412–422
+          <ul><li><code>create_task(emetteur())</code> 413</li><li><code>thread.start()</code> 417, deux fois → fait naître les threads kafka et surveillance</li><li><code>yield</code> 418 · à l'arrêt : <code>arret.set()</code>, <code>join</code>, <code>cancel</code></li></ul></div>
+        <div class="tache" style="--c:#0ea5e9" onclick="ouvrir('t-emet')"><span class="r">tâche · 1 seule</span><b>emetteur()</b> 399–408
+          <div class="boucle">boucle, 1 fois/s :<ul><li><code>asyncio.sleep(1)</code> 402</li><li><code>stats.photo()</code> 🔒 403</li><li><code>send_text</code> à chaque onglet 406</li></ul></div></div>
+        <div class="tache" style="--c:#0ea5e9" onclick="ouvrir('t-conn')"><span class="r">tâche · 1 par onglet ouvert</span><b>connexion(ws)</b> 449–460
+          <ul><li>range l'onglet dans <code>onglets</code></li><li>attend ce que dit l'onglet (455), sans rien bloquer</li></ul></div>
       </div>
       <div class="th" style="--c:#f97316">
         <span class="etiq">🧵 Thread « kafka » · lire_kafka()</span>
-        <div class="tache" style="--c:#f97316" onclick="ouvrir('t-lire')"><span class="r">une seule fois</span><b>préparation</b> 235–250
-          <ul><li><code>Consumer</code>, <code>AdminClient</code></li><li><code>compter_partitions()</code> → <code>stats.fixer_partitions()</code> 🔒 244, en réessayant tant que Kafka est éteint</li><li><code>subscribe</code> 249</li></ul></div>
-        <div class="tache" style="--c:#f97316" onclick="ouvrir('t-lire')"><span class="r">boucle while, jusqu'à l'arrêt</span><b>la boucle</b> 252–265
-          <div class="boucle"><ul><li><code>poll(0.5)</code> 253</li><li><code>categorie()</code> 257</li><li><code>stats.ajouter()</code> 🔒 262</li></ul></div></div>
-        <div class="tache" style="--c:#f97316" onclick="ouvrir('t-lire')"><span class="r">à la sortie</span><b>consumer.close()</b> 267 → le thread meurt</div>
+        <div class="tache" style="--c:#f97316" onclick="ouvrir('t-lire')"><span class="r">une seule fois</span><b>préparation</b> 362–377
+          <ul><li><code>Consumer</code>, <code>AdminClient</code></li><li><code>compter_partitions()</code> → <code>stats.fixer_partitions()</code> 🔒 371, en réessayant tant que Kafka est éteint</li><li><code>subscribe</code> 376</li></ul></div>
+        <div class="tache" style="--c:#f97316" onclick="ouvrir('t-lire')"><span class="r">boucle while, jusqu'à l'arrêt</span><b>la boucle</b> 379–392
+          <div class="boucle"><ul><li><code>poll(0.5)</code> 380</li><li><code>categorie()</code> 384</li><li><code>stats.ajouter()</code> 🔒 389</li></ul></div></div>
+        <div class="tache" style="--c:#f97316" onclick="ouvrir('t-lire')"><span class="r">à la sortie</span><b>consumer.close()</b> 394 → le thread meurt</div>
       </div>
       <div class="th" style="--c:#ca8a04">
         <span class="etiq">🧵 Thread « surveillance »</span>
-        <div class="tache" style="--c:#ca8a04" onclick="ouvrir('t-surv')"><span class="r">boucle while, toutes les 2 s</span><b>surveiller()</b> 196–230
-          <div class="boucle"><ul><li><code>compter_lignes()</code> 203 → <code>stats.lignes</code> 🔒</li><li><code>mesurer_broker()</code> 207</li><li><code>mesurer_lag()</code> 208</li><li>range tout d'un coup dans <code>stats</code> 🔒 218–219</li><li><code>arret.wait(2)</code> 230</li></ul></div></div>
-        <div class="tache" style="--c:#ca8a04" onclick="ouvrir('t-surv')"><span class="r">si Kafka ne répond pas</span><b>rien n'est rangé</b> 223–229
+        <div class="tache" style="--c:#ca8a04" onclick="ouvrir('t-surv')"><span class="r">boucle while, toutes les 2 s</span><b>surveiller()</b> 298–357
+          <div class="boucle"><ul><li><code>compter_lignes()</code> 309 → <code>stats.lignes</code> 🔒</li><li><code>mesurer_broker()</code> 314</li><li><code>mesurer_lag()</code> 315</li><li>range tout d'un coup dans <code>stats</code> 🔒 344–345</li><li><code>arret.wait(2)</code> 357</li></ul></div></div>
+        <div class="tache" style="--c:#ca8a04" onclick="ouvrir('t-surv')"><span class="r">si Kafka ne répond pas</span><b>rien n'est rangé</b> 350–356
           <ul><li>les anciennes valeurs restent</li><li><code>mesure_age</code> augmente</li><li>un <code>AdminClient</code> neuf est créé</li></ul></div>
       </div>
       <div class="th gris">
@@ -231,15 +241,15 @@
   </div>
   <table class="chrono" id="chrono">
     <tr><th>Quand</th><th>🧵 Thread principal (asyncio)</th><th>🧵 Thread « kafka »</th><th>🧵 Thread « surveillance »</th></tr>
-    <tr><td>① Lancement</td><td>uvicorn importe <code>live.py</code> de haut en bas : <code>stats = Stats()</code> (122), <code>app = FastAPI(...)</code> (298). <b>C'est le seul thread.</b></td><td>— n'existe pas</td><td>— n'existe pas</td></tr>
-    <tr><td>② lifespan, début</td><td><code>create_task(emetteur())</code> (286) : emetteur est <b>inscrit</b>, pas lancé.</td><td>— n'existe pas</td><td>— n'existe pas</td></tr>
-    <tr><td>③ thread.start()</td><td>ligne 290, une fois par thread : le fait naître, puis continue tout de suite.</td><td><b>naît</b> : <code>lire_kafka()</code> commence. <code>Consumer(...)</code> lance aussi les threads internes de librdkafka.</td><td><b>naît</b> : <code>surveiller()</code> crée son propre <code>AdminClient</code>.</td></tr>
-    <tr><td>④ yield</td><td>ligne 291 : lifespan se met en pause, la boucle reprend la main → emetteur démarre : <code>sleep(1)</code>. uvicorn accepte les connexions.</td><td><code>compter_partitions()</code> → <code>stats.fixer_partitions()</code> 🔒 (244), puis <code>subscribe</code> (249).</td><td>1re mesure → <code>stats</code> 🔒 (219). Pas encore de débit : il faut deux mesures.</td></tr>
+    <tr><td>① Lancement</td><td>uvicorn importe <code>live.py</code> de haut en bas : <code>stats = Stats()</code> (141), <code>app = FastAPI(...)</code> (425). <b>C'est le seul thread.</b></td><td>— n'existe pas</td><td>— n'existe pas</td></tr>
+    <tr><td>② lifespan, début</td><td><code>create_task(emetteur())</code> (413) : emetteur est <b>inscrit</b>, pas lancé.</td><td>— n'existe pas</td><td>— n'existe pas</td></tr>
+    <tr><td>③ thread.start()</td><td>ligne 417, une fois par thread : le fait naître, puis continue tout de suite.</td><td><b>naît</b> : <code>lire_kafka()</code> commence. <code>Consumer(...)</code> lance aussi les threads internes de librdkafka.</td><td><b>naît</b> : <code>surveiller()</code> crée son propre <code>AdminClient</code>.</td></tr>
+    <tr><td>④ yield</td><td>ligne 418 : lifespan se met en pause, la boucle reprend la main → emetteur démarre : <code>sleep(1)</code>. uvicorn accepte les connexions.</td><td><code>compter_partitions()</code> → <code>stats.fixer_partitions()</code> 🔒 (371), puis <code>subscribe</code> (376).</td><td>1re mesure → <code>stats</code> 🔒 (344). Pas encore de débit : il faut deux mesures.</td></tr>
     <tr><td>⑤ un onglet s'ouvre</td><td>le navigateur ouvre <code>/ws</code> → nouvelle tâche <code>connexion(ws)</code>, l'onglet rejoint <code>onglets</code>.</td><td>dans sa boucle, attend dans <code>poll(0.5)</code>.</td><td>attend dans <code>arret.wait(2)</code>.</td></tr>
     <tr><td>⑥ pendant la seconde</td><td>emetteur <b>dort</b> (<code>sleep</code>) ; la boucle reste libre pour les onglets.</td><td>~450 fois : <code>poll</code> → <code>categorie</code> → <code>stats.ajouter()</code> 🔒. Les compteurs montent.</td><td>une seconde sur deux environ : mesure <b>sans verrou</b>, puis range <b>sous verrou</b>.</td></tr>
-    <tr><td>⑦ la seconde est écoulée</td><td>emetteur se réveille : <code>stats.photo()</code> 🔒 (copie + remise à zéro), <code>json.dumps</code>, <code>send_text</code> à chaque onglet.</td><td>si un message arrive pendant la photo : <b>attend</b> à la ligne 80 (<code>with self.verrou</code>) quelques µs, puis continue. Rien n'est perdu.</td><td>s'il veut ranger pendant la photo : attend aussi, ligne 218.</td></tr>
-    <tr><td>⑧ Kafka tombe</td><td>continue d'envoyer un tick par seconde. <code>mesure_age</code> augmente : au-delà de 6 s, l'interface affiche « ne répond pas ».</td><td><code>poll</code> renvoie <code>None</code> ; la reconnexion est automatique.</td><td>la mesure lève une exception (223) : rien n'est rangé, <code>AdminClient</code> neuf (229), nouvel essai 2 s après.</td></tr>
-    <tr><td>⑨ Ctrl+C</td><td>lifespan reprend <b>après</b> le <code>yield</code> : <code>arret.set()</code> (292), <code>thread.join()</code> (294) attend chaque thread, <code>tache.cancel()</code> (295) arrête emetteur.</td><td>voit <code>arret</code> levé (252) → sort de la boucle → <code>consumer.close()</code> (267) → <b>meurt</b>.</td><td><code>arret.wait(2)</code> est interrompu tout de suite → sort de la boucle (202) → <b>meurt</b>.</td></tr>
+    <tr><td>⑦ la seconde est écoulée</td><td>emetteur se réveille : <code>stats.photo()</code> 🔒 (copie + remise à zéro), <code>json.dumps</code>, <code>send_text</code> à chaque onglet.</td><td>si un message arrive pendant la photo : <b>attend</b> à la ligne 94 (<code>with self.verrou</code>) quelques µs, puis continue. Rien n'est perdu.</td><td>s'il veut ranger pendant la photo : attend aussi, ligne 344.</td></tr>
+    <tr><td>⑧ Kafka tombe</td><td>continue d'envoyer un tick par seconde. <code>mesure_age</code> augmente : au-delà de 6 s, l'interface affiche « ne répond pas ».</td><td><code>poll</code> renvoie <code>None</code> ; la reconnexion est automatique.</td><td>la mesure lève une exception (350) : rien n'est rangé, <code>AdminClient</code> neuf (356), nouvel essai 2 s après.</td></tr>
+    <tr><td>⑨ Ctrl+C</td><td>lifespan reprend <b>après</b> le <code>yield</code> : <code>arret.set()</code> (419), <code>thread.join()</code> (421) attend chaque thread, <code>tache.cancel()</code> (422) arrête emetteur.</td><td>voit <code>arret</code> levé (379) → sort de la boucle → <code>consumer.close()</code> (394) → <b>meurt</b>.</td><td><code>arret.wait(2)</code> est interrompu tout de suite → sort de la boucle (308) → <b>meurt</b>.</td></tr>
   </table>
 
   <!-- ===================== LE TICK ===================== -->
@@ -349,7 +359,7 @@ python bluesky_project/consumers/stockage/consumer.py              # pour voir l
   <!-- ===================== LA SUITE ===================== -->
   <h2>6 · La suite : déclencher des choses depuis l'interface</h2>
   <div class="grille g2">
-    <div class="clay"><h3>Aujourd'hui : sens unique</h3>Le serveur parle, le navigateur écoute. La ligne 308 <code>await ws.receive_text()</code> reçoit ce que dit l'onglet… et l'ignore.</div>
+    <div class="clay"><h3>Aujourd'hui : sens unique</h3>Le serveur parle, le navigateur écoute. La ligne 455 <code>await ws.receive_text()</code> reçoit ce que dit l'onglet… et l'ignore.</div>
     <div class="clay vert"><h3>Demain : des ordres</h3>L'onglet enverra <code>{"action": "ajouter_mot", "mot": "kafka"}</code> ; <code>connexion()</code> lira le message et agira (mettre à jour la liste de veille, lancer le connecteur…).</div>
   </div>
   <p class="note" style="margin-top:18px">Pages liées : <a class="lien-btn" style="--c:var(--pink)" href="dashboard-api.html">A2 — api.py</a> · <a class="lien-btn" style="--c:var(--red)" href="m3-lag.html">M3 — le lag</a></p>
@@ -365,28 +375,33 @@ python bluesky_project/consumers/stockage/consumer.py              # pour voir l
 
 <!-- ===================== CONTENU DES MODALES ===================== -->
 <template id="t-entete" data-c="#64748b">
-  <h3>Lignes 1–36 : l'en-tête</h3>
-  <p>Les réglages en haut du fichier : changer le groupe surveillé, c'est changer <b>une</b> ligne (30). Le nombre de partitions n'y est pas : on le demande au broker.</p>
-  <pre class="json code-l code-api" data-hl="30,33,35,36">29|TOPIC = &quot;bluesky.jetstream.v1&quot;
-30|GROUPE_SURVEILLE = &quot;g_stockage&quot;         # le groupe dont on affiche le lag (Salle des machines)
-31|GROUPE = &quot;dashboard-live&quot;               # le groupe de CE script
-32|BOOTSTRAP = &quot;localhost:9092&quot;
-33|BASE = Path(__file__).resolve().parents[2] / &quot;data&quot; / &quot;bluesky.db&quot;   # la base écrite par consumers/stockage/consumer.py
-34|
-35|onglets: set[WebSocket] = set()
-36|arret = threading.Event()</pre>
+  <h3>Lignes 1–45 : l'en-tête</h3>
+  <p>Les réglages en haut du fichier : changer le groupe surveillé, c'est changer <b>une</b> ligne (35). Le nombre de partitions n'y est pas : on le demande au broker.</p>
+  <pre class="json code-l code-api" data-hl="35,40,44,45">33|TOPIC = &quot;bluesky.jetstream.v1&quot;
+34|TOPIC_VEILLE = &quot;bluesky.veille.v1&quot;      # le topic des deux connecteurs (connecteurs/bluesky.py et postgres.py)
+35|GROUPE_SURVEILLE = &quot;g_stockage&quot;         # le groupe dont on affiche le lag (Salle des machines)
+36|GROUPE_ARCHIVE = &quot;g_archive&quot;            # le groupe de consumers/archive/archiver.py, sur TOPIC_VEILLE
+37|BUCKET = &quot;raw&quot;                          # le bucket MinIO rempli par archiver.py
+38|GROUPE = &quot;dashboard-live&quot;               # le groupe de CE script
+39|BOOTSTRAP = &quot;localhost:9092&quot;
+40|BASE = Path(__file__).resolve().parents[2] / &quot;data&quot; / &quot;bluesky.db&quot;   # la base écrite par consumers/stockage/consumer.py
+41|ETAT_CONNECTEURS = BASE.parent / &quot;etat_connecteurs.json&quot;             # la date notée par chaque connecteur (connecteurs/base.py)
+42|FICHIER_ENV = BASE.parents[1] / &quot;.env&quot;                                # POSTGRES_PASSWORD et MINIO_PASSWORD
+43|
+44|onglets: set[WebSocket] = set()
+45|arret = threading.Event()</pre>
   <p><code>onglets</code> et <code>arret</code> : les mêmes qu'en A2. L'ensemble des onglets ouverts, et le booléen partagé qui arrête les deux threads.</p>
 </template>
 
 <template id="t-topic" data-c="#10b981">
   <h3>Le topic bluesky.jetstream.v1</h3>
   <p>Rempli par <code>producer.py</code>, ~450 messages/s, 6 partitions, clé <code>did</code>. <code>live.py</code> le lit avec son propre groupe :</p>
-  <pre class="json code-l code-api" data-hl="237,238,239">235|    consumer = Consumer({
-236|        &quot;bootstrap.servers&quot;: BOOTSTRAP,
-237|        &quot;group.id&quot;: GROUPE,
-238|        &quot;auto.offset.reset&quot;: &quot;latest&quot;,      # le direct seulement
-239|        &quot;enable.auto.commit&quot;: False,
-240|    })</pre>
+  <pre class="json code-l code-api" data-hl="364,365,366">362|    consumer = Consumer({
+363|        &quot;bootstrap.servers&quot;: BOOTSTRAP,
+364|        &quot;group.id&quot;: GROUPE,
+365|        &quot;auto.offset.reset&quot;: &quot;latest&quot;,      # le direct seulement
+366|        &quot;enable.auto.commit&quot;: False,
+367|    })</pre>
   <p><b>latest</b> : seulement ce qui arrive après le démarrage (c'est un écran de direct). <b>Pas de commit</b> : rien à rattraper. Groupe à lui : il reçoit <b>tout</b>, indépendamment de <code>g_stockage</code> et de <code>dashboard</code>.</p>
 </template>
 
@@ -394,63 +409,68 @@ python bluesky_project/consumers/stockage/consumer.py              # pour voir l
   <h3>Le broker : ce qu'il sait des autres groupes</h3>
   <p>Le broker garde les commits de chaque groupe dans <code>__consumer_offsets</code>, et connaît la fin de chaque partition.
     N'importe quel client peut les <b>demander</b> — sans entrer dans le groupe, sans rien modifier. C'est ce que font Kafka UI et <code>kafka-consumer-groups --describe</code>.</p>
-  <pre class="json code-l code-api" data-hl="199,207,208">199|    admin = AdminClient({&quot;bootstrap.servers&quot;: BOOTSTRAP})
-200|    avant = None                                          # (heure, total écrit, total commité) de la mesure précédente
-201|    joignable = True
-202|    while not arret.is_set():
-203|        lignes = compter_lignes()                         # à part : SQLite se lit même si Kafka est arrêté
-204|        with stats.verrou:
-205|            stats.lignes = lignes
-206|        try:
-207|            broker = mesurer_broker(admin)
-208|            lag = mesurer_lag(admin)</pre>
+  <pre class="json code-l code-api" data-hl="301,314,315">301|    admin = AdminClient({&quot;bootstrap.servers&quot;: BOOTSTRAP})
+302|    avant = None                                          # (heure, total écrit, total commité) de la mesure précédente
+303|    veille_avant = None                                   # la fin de chaque partition du topic de veille à la mesure précédente
+304|    dernier_ajout = None                                  # {&quot;n&quot;: 38, &quot;a&quot;: heure, &quot;sources&quot;: {…}} : le dernier passage d&#x27;un connecteur
+305|    archive_avant = None                                  # total commité par g_archive à la mesure précédente
+306|    dernier_archivage = None                              # {&quot;n&quot;: 688, &quot;a&quot;: heure} : le dernier commit d&#x27;archiver.py
+307|    joignable = True
+308|    while not arret.is_set():
+309|        lignes, dates, mentions = compter_lignes(), lire_dates(), compter_mentions()   # à part : lisibles même si Kafka est arrêté
+310|        minio = mesurer_minio()
+311|        with stats.verrou:
+312|            stats.lignes, stats.dates, stats.mentions, stats.minio = lignes, dates, mentions, minio
+313|        try:
+314|            broker = mesurer_broker(admin)
+315|            lag = mesurer_lag(admin)</pre>
   <p>Un <b>AdminClient</b> : un client d'administration qui ne lit aucun message. Voir <code>mesurer_lag()</code>.</p>
 </template>
 
 <template id="t-lire" data-c="#f97316">
   <h3>lire_kafka() : la boucle du thread Kafka</h3>
   <p>La seule fonction de ce thread. Même boucle qu'en A2, avec <code>stats.ajouter()</code> au lieu de la file.</p>
-  <pre class="json code-l code-api" data-hl="244,248,253,257,262,267">234|def lire_kafka() -&gt; None:
-235|    consumer = Consumer({
-236|        &quot;bootstrap.servers&quot;: BOOTSTRAP,
-237|        &quot;group.id&quot;: GROUPE,
-238|        &quot;auto.offset.reset&quot;: &quot;latest&quot;,      # le direct seulement
-239|        &quot;enable.auto.commit&quot;: False,
-240|    })
-241|    admin = AdminClient({&quot;bootstrap.servers&quot;: BOOTSTRAP})
-242|    while not arret.is_set():
-243|        try:
-244|            stats.fixer_partitions(compter_partitions(admin))
-245|            break
-246|        except Exception as e:                            # Kafka pas encore démarré : on réessaie au lieu de tuer le thread
-247|            print(&quot;[kafka] en attente du broker :&quot;, e)
-248|            arret.wait(2)
-249|    consumer.subscribe([TOPIC])
-250|    print(&quot;[kafka] abonné à&quot;, TOPIC)
-251|    try:
-252|        while not arret.is_set():
-253|            msg = consumer.poll(0.5)
-254|            if msg is None or msg.error():
-255|                continue
-256|            env = json.loads(msg.value())
-257|            cat, op = categorie(env[&quot;event_type&quot;])
-258|            payload = env.get(&quot;payload&quot;, {})
-259|            texte = None
-260|            if cat == &quot;post&quot; and op == &quot;create&quot;:
-261|                texte = (payload.get(&quot;commit&quot;, {}).get(&quot;record&quot;, {}).get(&quot;text&quot;) or &quot;&quot;)[:160]
-262|            stats.ajouter(msg.partition(), msg.offset(), cat, op, {
-263|                &quot;p&quot;: msg.partition(), &quot;o&quot;: msg.offset(), &quot;cat&quot;: cat, &quot;op&quot;: op,
-264|                &quot;type&quot;: env[&quot;event_type&quot;], &quot;did&quot;: (msg.key() or b&quot;&quot;).decode()[-8:], &quot;texte&quot;: texte,
-265|            })
-266|    finally:
-267|        consumer.close()
-268|        print(&quot;[kafka] consumer fermé&quot;)</pre>
+  <pre class="json code-l code-api" data-hl="371,375,380,384,389,394">361|def lire_kafka() -&gt; None:
+362|    consumer = Consumer({
+363|        &quot;bootstrap.servers&quot;: BOOTSTRAP,
+364|        &quot;group.id&quot;: GROUPE,
+365|        &quot;auto.offset.reset&quot;: &quot;latest&quot;,      # le direct seulement
+366|        &quot;enable.auto.commit&quot;: False,
+367|    })
+368|    admin = AdminClient({&quot;bootstrap.servers&quot;: BOOTSTRAP})
+369|    while not arret.is_set():
+370|        try:
+371|            stats.fixer_partitions(compter_partitions(admin))
+372|            break
+373|        except Exception as e:                            # Kafka pas encore démarré : on réessaie au lieu de tuer le thread
+374|            print(&quot;[kafka] en attente du broker :&quot;, e)
+375|            arret.wait(2)
+376|    consumer.subscribe([TOPIC])
+377|    print(&quot;[kafka] abonné à&quot;, TOPIC)
+378|    try:
+379|        while not arret.is_set():
+380|            msg = consumer.poll(0.5)
+381|            if msg is None or msg.error():
+382|                continue
+383|            env = json.loads(msg.value())
+384|            cat, op = categorie(env[&quot;event_type&quot;])
+385|            payload = env.get(&quot;payload&quot;, {})
+386|            texte = None
+387|            if cat == &quot;post&quot; and op == &quot;create&quot;:
+388|                texte = (payload.get(&quot;commit&quot;, {}).get(&quot;record&quot;, {}).get(&quot;text&quot;) or &quot;&quot;)[:160]
+389|            stats.ajouter(msg.partition(), msg.offset(), cat, op, {
+390|                &quot;p&quot;: msg.partition(), &quot;o&quot;: msg.offset(), &quot;cat&quot;: cat, &quot;op&quot;: op,
+391|                &quot;type&quot;: env[&quot;event_type&quot;], &quot;did&quot;: (msg.key() or b&quot;&quot;).decode()[-8:], &quot;texte&quot;: texte,
+392|            })
+393|    finally:
+394|        consumer.close()
+395|        print(&quot;[kafka] consumer fermé&quot;)</pre>
   <h4>Ce qu'il faut voir</h4>
   <ul>
-    <li><b>242–248</b> : au démarrage, on demande au broker combien le topic a de partitions, pour préparer une case par partition dans <code>stats</code>. Si Kafka est éteint, on réessaie toutes les 2 s ; sans ce <code>try</code>, le thread mourrait et l'écran resterait à 0 même après le retour de Kafka.</li>
-    <li><b>253</b> : <code>poll(0.5)</code> prend un message dans la file locale, ou attend au plus 0,5 s. Ce délai permet de revérifier <code>arret</code> régulièrement.</li>
-    <li><b>260–261</b> : le texte n'est gardé que pour les créations de posts, coupé à 160 caractères.</li>
-    <li><b>262</b> : le message ne part <b>nulle part</b> : il devient quelques +1.</li>
+    <li><b>369–375</b> : au démarrage, on demande au broker combien le topic a de partitions, pour préparer une case par partition dans <code>stats</code>. Si Kafka est éteint, on réessaie toutes les 2 s ; sans ce <code>try</code>, le thread mourrait et l'écran resterait à 0 même après le retour de Kafka.</li>
+    <li><b>339</b> : <code>poll(0.5)</code> prend un message dans la file locale, ou attend au plus 0,5 s. Ce délai permet de revérifier <code>arret</code> régulièrement.</li>
+    <li><b>387–388</b> : le texte n'est gardé que pour les créations de posts, coupé à 160 caractères.</li>
+    <li><b>348</b> : le message ne part <b>nulle part</b> : il devient quelques +1.</li>
   </ul>
   <div class="alerte" style="--c:var(--orange)"><b>Jusqu'au 24/12, le lag était mesuré ici</b>, entre deux <code>poll</code>. Quand Kafka répond, ça prend quelques millisecondes. Mais s'il ne répond pas, chaque demande attend son délai (3 à 5 s) et bloque la lecture. La mesure a donc son propre thread.</div>
 </template>
@@ -458,16 +478,16 @@ python bluesky_project/consumers/stockage/consumer.py              # pour voir l
 <template id="t-cat" data-c="#f97316">
   <h3>categorie() : ranger les types</h3>
   <p>Bluesky a des dizaines de types (<code>app.bsky.feed.like.create</code>, <code>fm.teal.feed.play.create</code>…). L'écran n'en garde que 7 familles.</p>
-  <pre class="json code-l code-api" data-hl="43,44,45,46,48">39|def categorie(event_type: str) -&gt; tuple[str, str]:
-40|    &quot;&quot;&quot;&#x27;app.bsky.feed.like.create&#x27; → (&#x27;like&#x27;, &#x27;create&#x27;). Les types rares sont regroupés dans &#x27;autre&#x27;.&quot;&quot;&quot;
-41|    if event_type in (&quot;identity&quot;, &quot;account&quot;):
-42|        return &quot;compte&quot;, &quot;update&quot;
-43|    morceaux = event_type.split(&quot;.&quot;)
-44|    op = morceaux[-1]
-45|    nom = morceaux[-2] if len(morceaux) &gt;= 2 else event_type
-46|    if event_type.startswith(&quot;app.bsky.&quot;) and nom in (&quot;like&quot;, &quot;repost&quot;, &quot;post&quot;, &quot;follow&quot;, &quot;block&quot;):
-47|        return nom, op
-48|    return &quot;autre&quot;, op</pre>
+  <pre class="json code-l code-api" data-hl="52,53,54,55,57">48|def categorie(event_type: str) -&gt; tuple[str, str]:
+49|    &quot;&quot;&quot;&#x27;app.bsky.feed.like.create&#x27; → (&#x27;like&#x27;, &#x27;create&#x27;). Les types rares sont regroupés dans &#x27;autre&#x27;.&quot;&quot;&quot;
+50|    if event_type in (&quot;identity&quot;, &quot;account&quot;):
+51|        return &quot;compte&quot;, &quot;update&quot;
+52|    morceaux = event_type.split(&quot;.&quot;)
+53|    op = morceaux[-1]
+54|    nom = morceaux[-2] if len(morceaux) &gt;= 2 else event_type
+55|    if event_type.startswith(&quot;app.bsky.&quot;) and nom in (&quot;like&quot;, &quot;repost&quot;, &quot;post&quot;, &quot;follow&quot;, &quot;block&quot;):
+56|        return nom, op
+57|    return &quot;autre&quot;, op</pre>
   <table>
     <tr><th>event_type</th><th>résultat</th></tr>
     <tr><td><code>app.bsky.feed.like.create</code></td><td>(like, create)</td></tr>
@@ -486,72 +506,77 @@ thread Kafka   : lit 300                         (fenetre += 1 = lire, ajouter, 
 thread asyncio : photo() envoie 300, remet fenetre à 0
 thread Kafka   : réécrit 300 + 1 = 301           ← la remise à zéro est écrasée</pre>
   <h4>La solution : <code>with self.verrou:</code> — un seul thread à la fois dans le bloc, l'autre attend</h4>
-  <pre class="json code-l code-api" data-hl="56,59,71">55|    def __init__(self) -&gt; None:
-56|        self.verrou = threading.Lock()
-57|        self.debut = time.time()
-58|        self.total = 0
-59|        self.fenetre = 0                          # messages depuis le dernier tick
-60|        self.type_fenetre: Counter = Counter()
-61|        self.type_total: Counter = Counter()
-62|        self.op_total: Counter = Counter()
-63|        self.part_fenetre: list[int] = []         # une case par partition, remplies par fixer_partitions()
-64|        self.dernier_offset: list = []
-65|        self.derniers: deque = deque(maxlen=14)   # les derniers événements, pour le panneau Flux
-66|        self.lag: dict = {&quot;groupe&quot;: GROUPE_SURVEILLE, &quot;etat&quot;: &quot;?&quot;, &quot;membres&quot;: 0, &quot;partitions&quot;: [], &quot;total&quot;: None, &quot;consumers&quot;: []}
-67|        # Remplis par le thread de surveillance
-68|        self.broker: list = []                    # leader, répliques et ISR de chaque partition
-69|        self.debits: dict = {&quot;ecriture&quot;: None, &quot;lecture&quot;: None}   # messages/s écrits dans le topic / commités par g_stockage
-70|        self.lignes: int | None = None            # lignes dans SQLite (None = pas de base, ou illisible)
-71|        self.mesure_a: float | None = None        # heure de la dernière mesure Kafka RÉUSSIE</pre>
-  <pre class="json code-l code-api" data-hl="75,80,81">73|    def fixer_partitions(self, nb: int) -&gt; None:
-74|        &quot;&quot;&quot;Appelée au démarrage du thread Kafka, une fois le nombre de partitions demandé au broker.&quot;&quot;&quot;
-75|        with self.verrou:
-76|            self.part_fenetre = [0] * nb
-77|            self.dernier_offset = [None] * nb
-78|
-79|    def ajouter(self, p: int, o: int, cat: str, op: str, evt: dict) -&gt; None:
-80|        with self.verrou:
-81|            while p &gt;= len(self.part_fenetre):    # le topic a gagné des partitions depuis le démarrage
-82|                self.part_fenetre.append(0)
-83|                self.dernier_offset.append(None)
-84|            self.total += 1
-85|            self.fenetre += 1
-86|            self.type_fenetre[cat] += 1
-87|            self.type_total[cat] += 1
-88|            self.op_total[op] += 1
-89|            self.part_fenetre[p] += 1
-90|            self.dernier_offset[p] = o
-91|            self.derniers.appendleft(evt)</pre>
-  <pre class="json code-l code-api" data-hl="95,101,113,116,117,118">93|    def photo(self) -&gt; dict:
-94|        &quot;&quot;&quot;Appelée chaque seconde : copie l&#x27;état, puis remet à zéro les compteurs de fenêtre.&quot;&quot;&quot;
-95|        with self.verrou:
-96|            tick = {
-97|                &quot;type&quot;: &quot;tick&quot;,
-98|                &quot;t&quot;: time.time(),
-99|                &quot;uptime&quot;: round(time.time() - self.debut),
-100|                &quot;total&quot;: self.total,
-101|                &quot;msg_s&quot;: self.fenetre,
-102|                &quot;par_type_s&quot;: dict(self.type_fenetre),
-103|                &quot;par_type_total&quot;: dict(self.type_total),
-104|                &quot;par_op_total&quot;: dict(self.op_total),
-105|                &quot;par_partition_s&quot;: list(self.part_fenetre),
-106|                &quot;dernier_offset&quot;: list(self.dernier_offset),
-107|                &quot;derniers&quot;: list(self.derniers),
-108|                &quot;lag&quot;: self.lag,
-109|                &quot;broker&quot;: self.broker,
-110|                &quot;debits&quot;: self.debits,
-111|                &quot;lignes&quot;: self.lignes,
-112|                # L&#x27;âge de la mesure : si Kafka tombe, les valeurs ci-dessus restent figées, mais l&#x27;âge augmente.
-113|                &quot;mesure_age&quot;: round(time.time() - self.mesure_a, 1) if self.mesure_a else None,
-114|                &quot;onglets&quot;: len(onglets),
-115|            }
-116|            self.fenetre = 0
-117|            self.type_fenetre.clear()
-118|            self.part_fenetre = [0] * len(self.part_fenetre)
-119|            return tick</pre>
+  <pre class="json code-l code-api" data-hl="65,68,80">64|    def __init__(self) -&gt; None:
+65|        self.verrou = threading.Lock()
+66|        self.debut = time.time()
+67|        self.total = 0
+68|        self.fenetre = 0                          # messages depuis le dernier tick
+69|        self.type_fenetre: Counter = Counter()
+70|        self.type_total: Counter = Counter()
+71|        self.op_total: Counter = Counter()
+72|        self.part_fenetre: list[int] = []         # une case par partition, remplies par fixer_partitions()
+73|        self.dernier_offset: list = []
+74|        self.derniers: deque = deque(maxlen=14)   # les derniers événements, pour le panneau Flux
+75|        self.lag: dict = {&quot;groupe&quot;: GROUPE_SURVEILLE, &quot;etat&quot;: &quot;?&quot;, &quot;membres&quot;: 0, &quot;partitions&quot;: [], &quot;total&quot;: None, &quot;consumers&quot;: []}
+76|        # Remplis par le thread de surveillance
+77|        self.broker: list = []                    # leader, répliques et ISR de chaque partition
+78|        self.debits: dict = {&quot;ecriture&quot;: None, &quot;lecture&quot;: None}   # messages/s écrits dans le topic / commités par g_stockage
+79|        self.lignes: int | None = None            # lignes dans SQLite (None = pas de base, ou illisible)
+80|        self.mesure_a: float | None = None        # heure de la dernière mesure Kafka RÉUSSIE</pre>
+  <pre class="json code-l code-api" data-hl="89,94,95">87|    def fixer_partitions(self, nb: int) -&gt; None:
+88|        &quot;&quot;&quot;Appelée au démarrage du thread Kafka, une fois le nombre de partitions demandé au broker.&quot;&quot;&quot;
+89|        with self.verrou:
+90|            self.part_fenetre = [0] * nb
+91|            self.dernier_offset = [None] * nb
+92|
+93|    def ajouter(self, p: int, o: int, cat: str, op: str, evt: dict) -&gt; None:
+94|        with self.verrou:
+95|            while p &gt;= len(self.part_fenetre):    # le topic a gagné des partitions depuis le démarrage
+96|                self.part_fenetre.append(0)
+97|                self.dernier_offset.append(None)
+98|            self.total += 1
+99|            self.fenetre += 1
+100|            self.type_fenetre[cat] += 1
+101|            self.type_total[cat] += 1
+102|            self.op_total[op] += 1
+103|            self.part_fenetre[p] += 1
+104|            self.dernier_offset[p] = o
+105|            self.derniers.appendleft(evt)</pre>
+  <pre class="json code-l code-api" data-hl="109,115,132,135,136,137">107|    def photo(self) -&gt; dict:
+108|        &quot;&quot;&quot;Appelée chaque seconde : copie l&#x27;état, puis remet à zéro les compteurs de fenêtre.&quot;&quot;&quot;
+109|        with self.verrou:
+110|            tick = {
+111|                &quot;type&quot;: &quot;tick&quot;,
+112|                &quot;t&quot;: time.time(),
+113|                &quot;uptime&quot;: round(time.time() - self.debut),
+114|                &quot;total&quot;: self.total,
+115|                &quot;msg_s&quot;: self.fenetre,
+116|                &quot;par_type_s&quot;: dict(self.type_fenetre),
+117|                &quot;par_type_total&quot;: dict(self.type_total),
+118|                &quot;par_op_total&quot;: dict(self.op_total),
+119|                &quot;par_partition_s&quot;: list(self.part_fenetre),
+120|                &quot;dernier_offset&quot;: list(self.dernier_offset),
+121|                &quot;derniers&quot;: list(self.derniers),
+122|                &quot;lag&quot;: self.lag,
+123|                &quot;broker&quot;: self.broker,
+124|                &quot;debits&quot;: self.debits,
+125|                &quot;lignes&quot;: self.lignes,
+126|                &quot;veille&quot;: self.veille,
+127|                &quot;dates&quot;: self.dates,
+128|                &quot;mentions&quot;: self.mentions,
+129|                &quot;archive&quot;: self.archive,
+130|                &quot;minio&quot;: self.minio,
+131|                # L&#x27;âge de la mesure : si Kafka tombe, les valeurs ci-dessus restent figées, mais l&#x27;âge augmente.
+132|                &quot;mesure_age&quot;: round(time.time() - self.mesure_a, 1) if self.mesure_a else None,
+133|                &quot;onglets&quot;: len(onglets),
+134|            }
+135|            self.fenetre = 0
+136|            self.type_fenetre.clear()
+137|            self.part_fenetre = [0] * len(self.part_fenetre)
+138|            return tick</pre>
   <ul>
-    <li><b>Copie et remise à zéro dans le même bloc</b> (95–118) : aucun message ne peut se glisser entre les deux.</li>
-    <li><b>113</b> : <code>mesure_age</code> est recalculé à chaque photo. Si la surveillance ne range plus rien, il augmente tout seul.</li>
+    <li><b>Copie et remise à zéro dans le même bloc</b> (109–137) : aucun message ne peut se glisser entre les deux.</li>
+    <li><b>123</b> : <code>mesure_age</code> est recalculé à chaque photo. Si la surveillance ne range plus rien, il augmente tout seul.</li>
     <li><code>Counter</code> : un dictionnaire qui compte (<code>c["like"] += 1</code> marche même si la clé n'existe pas).</li>
     <li><code>deque(maxlen=14)</code> : une liste qui ne garde que les 14 derniers (le plus ancien sort tout seul).</li>
     <li>Le bloc est très court : l'attente se compte en microsecondes.</li>
@@ -562,196 +587,237 @@ thread Kafka   : réécrit 300 + 1 = 301           ← la remise à zéro est é
 <template id="t-lag" data-c="#f97316">
   <h3>mesurer_lag() : le --describe, en code</h3>
   <p>Même calcul que <code>kafka-consumer-groups --describe</code> et Kafka UI : <b>LAG = fin de la partition − dernier commit du groupe</b>.</p>
-  <pre class="json code-l code-api" data-hl="153,156,158,162,164,170,171,174,185,189,190">150|def mesurer_lag(admin: AdminClient) -&gt; dict:
-151|    &quot;&quot;&quot;Le lag de GROUPE_SURVEILLE, calculé comme `kafka-consumer-groups --describe` :
-152|    LAG = fin de la partition (high watermark) − dernier offset commité par le groupe.&quot;&quot;&quot;
-153|    tps = [TopicPartition(TOPIC, p) for p in range(compter_partitions(admin))]
-154|
-155|    # 1. Les commits du groupe surveillé (lus dans __consumer_offsets)
-156|    reponse = admin.list_consumer_group_offsets([ConsumerGroupTopicPartitions(GROUPE_SURVEILLE, tps)])
-157|    commits = {}
-158|    for tp in reponse[GROUPE_SURVEILLE].result(timeout=3).topic_partitions:
-159|        commits[tp.partition] = tp.offset                 # -1001 = aucun commit sur cette partition
-160|
-161|    # 2. Le début (low watermark) et la fin (high watermark) de chaque partition
-162|    reponse = admin.list_offsets({tp: OffsetSpec.earliest() for tp in tps}, request_timeout=3)
-163|    debuts = {tp.partition: f.result().offset for tp, f in reponse.items()}
-164|    reponse = admin.list_offsets({tp: OffsetSpec.latest() for tp in tps}, request_timeout=3)
-165|    fins = {tp.partition: f.result().offset for tp, f in reponse.items()}
-166|
-167|    # 3. L&#x27;état du groupe, son nombre de membres, et qui lit quelles partitions
-168|    etat, membres, consumers = &quot;INCONNU&quot;, 0, []
-169|    try:
-170|        d = admin.describe_consumer_groups([GROUPE_SURVEILLE])[GROUPE_SURVEILLE].result(timeout=3)
-171|        etat, membres = d.state.name, len(d.members)      # STABLE, EMPTY, PREPARING_REBALANCING…
-172|        for m in d.members:
-173|            lues = m.assignment.topic_partitions if m.assignment else []
-174|            consumers.append({&quot;id&quot;: m.member_id[-6:], &quot;partitions&quot;: sorted(tp.partition for tp in lues)})
-175|    except Exception:
-176|        pass
-177|
-178|    # 4. Le lag de chaque partition
-179|    parts = []
-180|    for tp in tps:
-181|        p = tp.partition
-182|        commit = commits.get(p)            # None si la partition n&#x27;est pas dans la réponse
-183|        if commit is not None and commit &lt; 0:
-184|            commit = None                  # -1001 = jamais commité
-185|        lag = fins[p] - commit if commit is not None else None
-186|        parts.append({&quot;p&quot;: p, &quot;commit&quot;: commit, &quot;fin&quot;: fins[p], &quot;debut&quot;: debuts[p], &quot;lag&quot;: lag})
-187|
-188|    # 5. Le total : la somme des lags connus, ou None si on n&#x27;en connaît aucun
-189|    lags_connus = [x[&quot;lag&quot;] for x in parts if x[&quot;lag&quot;] is not None]
-190|    total = sum(lags_connus) if lags_connus else None
-191|    return {&quot;groupe&quot;: GROUPE_SURVEILLE, &quot;etat&quot;: etat, &quot;membres&quot;: membres, &quot;partitions&quot;: parts, &quot;total&quot;: total,
-192|            &quot;consumers&quot;: consumers}</pre>
+  <pre class="json code-l code-api" data-hl="210,213,215,219,221,227,228,231,242,246,247">207|def mesurer_lag(admin: AdminClient, topic: str = TOPIC, groupe: str = GROUPE_SURVEILLE) -&gt; dict:
+208|    &quot;&quot;&quot;Le lag d&#x27;un groupe sur un topic, calculé comme `kafka-consumer-groups --describe` :
+209|    LAG = fin de la partition (high watermark) − dernier offset commité par le groupe.&quot;&quot;&quot;
+210|    tps = [TopicPartition(topic, p) for p in range(compter_partitions(admin, topic))]
+211|
+212|    # 1. Les commits du groupe surveillé (lus dans __consumer_offsets)
+213|    reponse = admin.list_consumer_group_offsets([ConsumerGroupTopicPartitions(groupe, tps)])
+214|    commits = {}
+215|    for tp in reponse[groupe].result(timeout=3).topic_partitions:
+216|        commits[tp.partition] = tp.offset                 # -1001 = aucun commit sur cette partition
+217|
+218|    # 2. Le début (low watermark) et la fin (high watermark) de chaque partition
+219|    reponse = admin.list_offsets({tp: OffsetSpec.earliest() for tp in tps}, request_timeout=3)
+220|    debuts = {tp.partition: f.result().offset for tp, f in reponse.items()}
+221|    reponse = admin.list_offsets({tp: OffsetSpec.latest() for tp in tps}, request_timeout=3)
+222|    fins = {tp.partition: f.result().offset for tp, f in reponse.items()}
+223|
+224|    # 3. L&#x27;état du groupe, son nombre de membres, et qui lit quelles partitions
+225|    etat, membres, consumers = &quot;INCONNU&quot;, 0, []
+226|    try:
+227|        d = admin.describe_consumer_groups([groupe])[groupe].result(timeout=3)
+228|        etat, membres = d.state.name, len(d.members)      # STABLE, EMPTY, PREPARING_REBALANCING…
+229|        for m in d.members:
+230|            lues = m.assignment.topic_partitions if m.assignment else []
+231|            consumers.append({&quot;id&quot;: m.member_id[-6:], &quot;partitions&quot;: sorted(tp.partition for tp in lues)})
+232|    except Exception:
+233|        pass
+234|
+235|    # 4. Le lag de chaque partition
+236|    parts = []
+237|    for tp in tps:
+238|        p = tp.partition
+239|        commit = commits.get(p)            # None si la partition n&#x27;est pas dans la réponse
+240|        if commit is not None and commit &lt; 0:
+241|            commit = None                  # -1001 = jamais commité
+242|        lag = fins[p] - commit if commit is not None else None
+243|        parts.append({&quot;p&quot;: p, &quot;commit&quot;: commit, &quot;fin&quot;: fins[p], &quot;debut&quot;: debuts[p], &quot;lag&quot;: lag})
+244|
+245|    # 5. Le total : la somme des lags connus, ou None si on n&#x27;en connaît aucun
+246|    lags_connus = [x[&quot;lag&quot;] for x in parts if x[&quot;lag&quot;] is not None]
+247|    total = sum(lags_connus) if lags_connus else None
+248|    return {&quot;groupe&quot;: groupe, &quot;etat&quot;: etat, &quot;membres&quot;: membres, &quot;partitions&quot;: parts, &quot;total&quot;: total,
+249|            &quot;consumers&quot;: consumers}</pre>
   <ul>
-    <li><b>153</b> : <code>compter_partitions()</code> lit le nombre de partitions dans les <b>métadonnées</b> du broker (<code>list_topics</code>). Rien d'écrit en dur.</li>
-    <li><b>156–159</b> : l'AdminClient demande au broker les commits de <code>g_stockage</code>. <code>-1001</code> = « aucun commit ». <code>.result()</code> attend la réponse.</li>
-    <li><b>170–174</b> : l'état du groupe (STABLE, EMPTY…), son nombre de membres, et les partitions lues par chacun.</li>
-    <li><b>162–165</b> : <code>list_offsets</code> avec <code>OffsetSpec.earliest()</code> / <code>latest()</code> = le début et la fin de chaque partition. L'AdminClient fait tout : la fonction n'a pas besoin du consumer.</li>
-    <li><b>179–186</b> : le lag, ou <code>None</code> si le groupe n'a jamais commité sur cette partition (<code>-1001</code>).</li>
-    <li><b>189–190</b> : le total = la somme des lags connus, ou <code>None</code> si on n'en connaît aucun (pour ne pas afficher un faux 0).</li>
+    <li><b>179</b> : <code>compter_partitions()</code> lit le nombre de partitions dans les <b>métadonnées</b> du broker (<code>list_topics</code>). Rien d'écrit en dur.</li>
+    <li><b>213–216</b> : l'AdminClient demande au broker les commits de <code>g_stockage</code>. <code>-1001</code> = « aucun commit ». <code>.result()</code> attend la réponse.</li>
+    <li><b>227–231</b> : l'état du groupe (STABLE, EMPTY…), son nombre de membres, et les partitions lues par chacun.</li>
+    <li><b>219–222</b> : <code>list_offsets</code> avec <code>OffsetSpec.earliest()</code> / <code>latest()</code> = le début et la fin de chaque partition. L'AdminClient fait tout : la fonction n'a pas besoin du consumer.</li>
+    <li><b>236–243</b> : le lag, ou <code>None</code> si le groupe n'a jamais commité sur cette partition (<code>-1001</code>).</li>
+    <li><b>246–247</b> : le total = la somme des lags connus, ou <code>None</code> si on n'en connaît aucun (pour ne pas afficher un faux 0).</li>
   </ul>
 </template>
 
 <template id="t-mes" data-c="#ca8a04">
   <h3>compter_partitions(), mesurer_broker(), compter_lignes()</h3>
-  <pre class="json code-l code-api" data-hl="127,133,134,141,143,146">125|def compter_partitions(admin: AdminClient) -&gt; int:
-126|    &quot;&quot;&quot;Le nombre de partitions du topic, lu dans les métadonnées du broker (rien d&#x27;écrit en dur).&quot;&quot;&quot;
-127|    return len(admin.list_topics(TOPIC, timeout=5).topics[TOPIC].partitions)
-128|
-129|
-130|def mesurer_broker(admin: AdminClient) -&gt; list:
-131|    &quot;&quot;&quot;Pour chaque partition : le broker leader (-1 = aucun), les répliques et celles qui sont à jour (ISR).
-132|    Lève une exception si le broker ne répond pas.&quot;&quot;&quot;
-133|    partitions = admin.list_topics(TOPIC, timeout=3).topics[TOPIC].partitions
-134|    return [{&quot;p&quot;: p, &quot;leader&quot;: m.leader, &quot;repliques&quot;: list(m.replicas), &quot;isr&quot;: list(m.isrs)}
-135|            for p, m in sorted(partitions.items())]
-136|
-137|
-138|def compter_lignes() -&gt; int | None:
-139|    &quot;&quot;&quot;Le nombre d&#x27;événements en base. mode=ro : lecture seule, et ne crée pas le fichier s&#x27;il n&#x27;existe pas.&quot;&quot;&quot;
-140|    try:
-141|        base = sqlite3.connect(f&quot;{BASE.as_uri()}?mode=ro&quot;, uri=True, timeout=1)
-142|        try:
-143|            return base.execute(&quot;SELECT COUNT(*) FROM evenements&quot;).fetchone()[0]
-144|        finally:
-145|            base.close()
-146|    except sqlite3.Error:                                 # pas de base, pas de table, ou base verrouillée
-147|        return None</pre>
+  <pre class="json code-l code-api" data-hl="146,152,153,160,162,165">144|def compter_partitions(admin: AdminClient, topic: str = TOPIC) -&gt; int:
+145|    &quot;&quot;&quot;Le nombre de partitions du topic, lu dans les métadonnées du broker (rien d&#x27;écrit en dur).&quot;&quot;&quot;
+146|    return len(admin.list_topics(topic, timeout=5).topics[topic].partitions)
+147|
+148|
+149|def mesurer_broker(admin: AdminClient) -&gt; list:
+150|    &quot;&quot;&quot;Pour chaque partition : le broker leader (-1 = aucun), les répliques et celles qui sont à jour (ISR).
+151|    Lève une exception si le broker ne répond pas.&quot;&quot;&quot;
+152|    partitions = admin.list_topics(TOPIC, timeout=3).topics[TOPIC].partitions
+153|    return [{&quot;p&quot;: p, &quot;leader&quot;: m.leader, &quot;repliques&quot;: list(m.replicas), &quot;isr&quot;: list(m.isrs)}
+154|            for p, m in sorted(partitions.items())]
+155|
+156|
+157|def compter_lignes() -&gt; int | None:
+158|    &quot;&quot;&quot;Le nombre d&#x27;événements en base. mode=ro : lecture seule, et ne crée pas le fichier s&#x27;il n&#x27;existe pas.&quot;&quot;&quot;
+159|    try:
+160|        base = sqlite3.connect(f&quot;{BASE.as_uri()}?mode=ro&quot;, uri=True, timeout=1)
+161|        try:
+162|            return base.execute(&quot;SELECT COUNT(*) FROM evenements&quot;).fetchone()[0]
+163|        finally:
+164|            base.close()
+165|    except sqlite3.Error:                                 # pas de base, pas de table, ou base verrouillée
+166|        return None
+167|
+168|
+169|def compter_mentions() -&gt; int | None:
+170|    &quot;&quot;&quot;Le nombre de lignes de la table mentions (PostgreSQL), ou None si la base ne répond pas.&quot;&quot;&quot;
+171|    try:
+172|        env = dict(l.strip().split(&quot;=&quot;, 1) for l in FICHIER_ENV.read_text().splitlines() if &quot;=&quot; in l)
+173|        base = psycopg2.connect(host=&quot;127.0.0.1&quot;, dbname=&quot;veille&quot;, user=&quot;veille&quot;,
+174|                                password=env[&quot;POSTGRES_PASSWORD&quot;], connect_timeout=2)
+175|        try:
+176|            with base.cursor() as curseur:
+177|                curseur.execute(&quot;SELECT COUNT(*) FROM mentions&quot;)
+178|                return curseur.fetchone()[0]
+179|        finally:
+180|            base.close()
+181|    except (OSError, KeyError, psycopg2.Error):           # pas de .env, pas de mot de passe, base arrêtée
+182|        return None</pre>
   <ul>
-    <li><b>133–135</b> : les métadonnées du topic. <b>Leader</b> = le broker qui reçoit les lectures et écritures de la partition (−1 = aucun). <b>ISR</b> = les répliques à jour. Avec un seul broker : leader 1, ISR 1/1 partout.</li>
-    <li><b>141</b> : <code>mode=ro</code> = lecture seule. Sans lui, <code>sqlite3.connect</code> créerait un fichier vide quand la base n'existe pas.</li>
-    <li><b>146–147</b> : <code>None</code> = « on ne sait pas », différent de 0 ligne.</li>
+    <li><b>152–154</b> : les métadonnées du topic. <b>Leader</b> = le broker qui reçoit les lectures et écritures de la partition (−1 = aucun). <b>ISR</b> = les répliques à jour. Avec un seul broker : leader 1, ISR 1/1 partout.</li>
+    <li><b>151</b> : <code>mode=ro</code> = lecture seule. Sans lui, <code>sqlite3.connect</code> créerait un fichier vide quand la base n'existe pas.</li>
+    <li><b>165–166</b> : <code>None</code> = « on ne sait pas », différent de 0 ligne.</li>
   </ul>
 </template>
 
 <template id="t-surv" data-c="#ca8a04">
   <h3>surveiller() : la boucle du thread surveillance</h3>
-  <pre class="json code-l code-api" data-hl="203,207,208,218,219,223,229,230">196|def surveiller() -&gt; None:
-197|    &quot;&quot;&quot;Toutes les 2 s : mesure SANS verrou (ça peut durer plusieurs secondes), puis range le résultat SOUS verrou.
-198|    Si Kafka ne répond pas, on ne range rien : les anciennes valeurs restent, et « mesure_age » augmente.&quot;&quot;&quot;
-199|    admin = AdminClient({&quot;bootstrap.servers&quot;: BOOTSTRAP})
-200|    avant = None                                          # (heure, total écrit, total commité) de la mesure précédente
-201|    joignable = True
-202|    while not arret.is_set():
-203|        lignes = compter_lignes()                         # à part : SQLite se lit même si Kafka est arrêté
-204|        with stats.verrou:
-205|            stats.lignes = lignes
-206|        try:
-207|            broker = mesurer_broker(admin)
-208|            lag = mesurer_lag(admin)
-209|            # Un débit = de combien les offsets ont avancé depuis la mesure précédente
-210|            maintenant = (time.time(), sum(x[&quot;fin&quot;] for x in lag[&quot;partitions&quot;]),
-211|                          sum(x[&quot;commit&quot;] or 0 for x in lag[&quot;partitions&quot;]))
-212|            debits = {&quot;ecriture&quot;: None, &quot;lecture&quot;: None}
-213|            if avant:
-214|                duree = maintenant[0] - avant[0]
-215|                debits = {&quot;ecriture&quot;: max(0, round((maintenant[1] - avant[1]) / duree)),
-216|                          &quot;lecture&quot;: max(0, round((maintenant[2] - avant[2]) / duree))}
-217|            avant = maintenant
-218|            with stats.verrou:
-219|                stats.broker, stats.lag, stats.debits, stats.mesure_a = broker, lag, debits, time.time()
-220|            if not joignable:
-221|                print(&quot;[surveillance] Kafka répond de nouveau&quot;)
-222|            joignable = True
-223|        except Exception as e:
-224|            if joignable:                                 # une seule ligne par panne, pas une toutes les 2 s
-225|                print(&quot;[surveillance] Kafka ne répond pas :&quot;, e)
-226|            joignable = False
-227|            # Client neuf pour la prochaine mesure : après un redémarrage du broker, l&#x27;ancien AdminClient
-228|            # répond encore à list_topics, mais les demandes sur le groupe expirent sans fin (observé le 25/12).
-229|            admin = AdminClient({&quot;bootstrap.servers&quot;: BOOTSTRAP})
-230|        arret.wait(2)                                     # comme sleep(2), mais interrompu tout de suite à l&#x27;arrêt</pre>
+  <pre class="json code-l code-api" data-hl="309,314,315,344,345,350,356,357">298|def surveiller() -&gt; None:
+299|    &quot;&quot;&quot;Toutes les 2 s : mesure SANS verrou (ça peut durer plusieurs secondes), puis range le résultat SOUS verrou.
+300|    Si Kafka ne répond pas, on ne range rien : les anciennes valeurs restent, et « mesure_age » augmente.&quot;&quot;&quot;
+301|    admin = AdminClient({&quot;bootstrap.servers&quot;: BOOTSTRAP})
+302|    avant = None                                          # (heure, total écrit, total commité) de la mesure précédente
+303|    veille_avant = None                                   # la fin de chaque partition du topic de veille à la mesure précédente
+304|    dernier_ajout = None                                  # {&quot;n&quot;: 38, &quot;a&quot;: heure, &quot;sources&quot;: {…}} : le dernier passage d&#x27;un connecteur
+305|    archive_avant = None                                  # total commité par g_archive à la mesure précédente
+306|    dernier_archivage = None                              # {&quot;n&quot;: 688, &quot;a&quot;: heure} : le dernier commit d&#x27;archiver.py
+307|    joignable = True
+308|    while not arret.is_set():
+309|        lignes, dates, mentions = compter_lignes(), lire_dates(), compter_mentions()   # à part : lisibles même si Kafka est arrêté
+310|        minio = mesurer_minio()
+311|        with stats.verrou:
+312|            stats.lignes, stats.dates, stats.mentions, stats.minio = lignes, dates, mentions, minio
+313|        try:
+314|            broker = mesurer_broker(admin)
+315|            lag = mesurer_lag(admin)
+316|            # Un débit = de combien les offsets ont avancé depuis la mesure précédente
+317|            maintenant = (time.time(), sum(x[&quot;fin&quot;] for x in lag[&quot;partitions&quot;]),
+318|                          sum(x[&quot;commit&quot;] or 0 for x in lag[&quot;partitions&quot;]))
+319|            debits = {&quot;ecriture&quot;: None, &quot;lecture&quot;: None}
+320|            if avant:
+321|                duree = maintenant[0] - avant[0]
+322|                debits = {&quot;ecriture&quot;: max(0, round((maintenant[1] - avant[1]) / duree)),
+323|                          &quot;lecture&quot;: max(0, round((maintenant[2] - avant[2]) / duree))}
+324|            avant = maintenant
+325|            # Le topic de veille : le connecteur écrit en une fois puis s&#x27;arrête, on garde donc son dernier ajout
+326|            partitions = mesurer_veille(admin)
+327|            veille = archive = None
+328|            if partitions is not None:
+329|                # archiver.py : ses commits ont-ils avancé ? (jamais commité = il part du début de la partition)
+330|                lag_archive = mesurer_lag(admin, TOPIC_VEILLE, GROUPE_ARCHIVE)
+331|                commite = sum(x[&quot;debut&quot;] if x[&quot;commit&quot;] is None else x[&quot;commit&quot;] for x in lag_archive[&quot;partitions&quot;])
+332|                if archive_avant is not None and commite &gt; archive_avant:
+333|                    dernier_archivage = {&quot;n&quot;: commite - archive_avant, &quot;a&quot;: time.time()}
+334|                archive_avant = commite
+335|                archive = {&quot;lag&quot;: lag_archive, &quot;dernier&quot;: dernier_archivage}
+336|                ajoutes, sources = 0, {}
+337|                if veille_avant is not None:
+338|                    ajoutes = sum(x[&quot;fin&quot;] for x in partitions) - sum(veille_avant.values())
+339|                if ajoutes &gt; 0:
+340|                    sources = compter_sources(veille_avant, partitions)
+341|                    dernier_ajout = {&quot;n&quot;: ajoutes, &quot;a&quot;: time.time(), &quot;sources&quot;: sources, &quot;par_source&quot;: {**(dernier_ajout or {}).get(&quot;par_source&quot;, {}), **{s: {&quot;n&quot;: n, &quot;a&quot;: time.time()} for s, n in sources.items()}}}
+342|                veille_avant = {x[&quot;p&quot;]: x[&quot;fin&quot;] for x in partitions}
+343|                veille = {&quot;partitions&quot;: partitions, &quot;ajoutes&quot;: max(0, ajoutes), &quot;sources&quot;: sources, &quot;dernier_ajout&quot;: dernier_ajout}
+344|            with stats.verrou:
+345|                stats.broker, stats.lag, stats.debits, stats.mesure_a = broker, lag, debits, time.time()
+346|                stats.veille, stats.archive = veille, archive
+347|            if not joignable:
+348|                print(&quot;[surveillance] Kafka répond de nouveau&quot;)
+349|            joignable = True
+350|        except Exception as e:
+351|            if joignable:                                 # une seule ligne par panne, pas une toutes les 2 s
+352|                print(&quot;[surveillance] Kafka ne répond pas :&quot;, e)
+353|            joignable = False
+354|            # Client neuf pour la prochaine mesure : après un redémarrage du broker, l&#x27;ancien AdminClient
+355|            # répond encore à list_topics, mais les demandes sur le groupe expirent sans fin (observé le 25/12).
+356|            admin = AdminClient({&quot;bootstrap.servers&quot;: BOOTSTRAP})
+357|        arret.wait(2)                                     # comme sleep(2), mais interrompu tout de suite à l&#x27;arrêt</pre>
   <h4>Ce qu'il faut voir</h4>
   <ul>
-    <li><b>207–208 puis 218–219</b> : on mesure <b>sans</b> le verrou et on range <b>avec</b>. Si on gardait le verrou pendant la mesure, une panne de Kafka bloquerait <code>photo()</code> plusieurs secondes. Et <code>photo()</code> tourne dans la boucle asyncio : plus aucun onglet ne serait servi.</li>
-    <li><b>210–216</b> : un débit = de combien les offsets ont avancé, divisé par le temps écoulé. C'est ainsi qu'on <b>déduit</b> que le producer écrit, sans rien lui demander.</li>
-    <li><b>219</b> : <code>mesure_a</code> n'est mis à jour que si <b>tout</b> a réussi.</li>
-    <li><b>203–205</b> : SQLite est hors du <code>try</code> : le nombre de lignes reste lisible quand Kafka est arrêté.</li>
-    <li><b>230</b> : <code>arret.wait(2)</code> attend 2 s comme <code>sleep(2)</code>, mais s'interrompt dès le Ctrl+C.</li>
+    <li><b>314–315 puis 344–345</b> : on mesure <b>sans</b> le verrou et on range <b>avec</b>. Si on gardait le verrou pendant la mesure, une panne de Kafka bloquerait <code>photo()</code> plusieurs secondes. Et <code>photo()</code> tourne dans la boucle asyncio : plus aucun onglet ne serait servi.</li>
+    <li><b>317–323</b> : un débit = de combien les offsets ont avancé, divisé par le temps écoulé. C'est ainsi qu'on <b>déduit</b> que le producer écrit, sans rien lui demander.</li>
+    <li><b>304</b> : <code>mesure_a</code> n'est mis à jour que si <b>tout</b> a réussi.</li>
+    <li><b>309–312</b> : SQLite est hors du <code>try</code> : le nombre de lignes reste lisible quand Kafka est arrêté.</li>
+    <li><b>316</b> : <code>arret.wait(2)</code> attend 2 s comme <code>sleep(2)</code>, mais s'interrompt dès le Ctrl+C.</li>
   </ul>
-  <div class="alerte" style="--c:var(--red)"><b>Bug trouvé en testant (25/12), ligne 229.</b> Après l'arrêt puis la relance du broker, l'ancien <code>AdminClient</code> répondait de nouveau à <code>list_topics</code>, mais les demandes sur le groupe expiraient sans fin (<code>TimeoutError</code>) : l'écran restait sur « ne répond pas ». Un client neuf fonctionne tout de suite, donc on en recrée un après chaque échec.</div>
+  <div class="alerte" style="--c:var(--red)"><b>Bug trouvé en testant (25/12), ligne 356.</b> Après l'arrêt puis la relance du broker, l'ancien <code>AdminClient</code> répondait de nouveau à <code>list_topics</code>, mais les demandes sur le groupe expiraient sans fin (<code>TimeoutError</code>) : l'écran restait sur « ne répond pas ». Un client neuf fonctionne tout de suite, donc on en recrée un après chaque échec.</div>
 </template>
 
 <template id="t-emet" data-c="#0ea5e9">
   <h3>emetteur() : un tick par seconde</h3>
   <p>Remplace le <code>diffuseur</code> d'A2 : au lieu d'attendre chaque message dans une file, il se réveille <b>chaque seconde</b>.</p>
-  <pre class="json code-l code-api" data-hl="275,276,279">272|async def emetteur() -&gt; None:
-273|    &quot;&quot;&quot;Toutes les secondes : une photo des compteurs → un message à chaque onglet.&quot;&quot;&quot;
-274|    while True:
-275|        await asyncio.sleep(1)
-276|        texte = json.dumps(stats.photo())
-277|        for ws in list(onglets):
-278|            try:
-279|                await ws.send_text(texte)
-280|            except Exception:
-281|                onglets.discard(ws)</pre>
+  <pre class="json code-l code-api" data-hl="402,403,406">399|async def emetteur() -&gt; None:
+400|    &quot;&quot;&quot;Toutes les secondes : une photo des compteurs → un message à chaque onglet.&quot;&quot;&quot;
+401|    while True:
+402|        await asyncio.sleep(1)
+403|        texte = json.dumps(stats.photo())
+404|        for ws in list(onglets):
+405|            try:
+406|                await ws.send_text(texte)
+407|            except Exception:
+408|                onglets.discard(ws)</pre>
   <ul>
-    <li><b>275</b> : <code>await asyncio.sleep(1)</code> rend la main à la boucle pendant 1 s (les onglets restent servis).</li>
-    <li><b>276</b> : la photo (sous le verrou) → du texte JSON, <b>une seule fois</b> pour tous les onglets.</li>
-    <li><b>279</b> : envoi à chaque onglet ; un onglet fermé brutalement est oublié.</li>
+    <li><b>361</b> : <code>await asyncio.sleep(1)</code> rend la main à la boucle pendant 1 s (les onglets restent servis).</li>
+    <li><b>362</b> : la photo (sous le verrou) → du texte JSON, <b>une seule fois</b> pour tous les onglets.</li>
+    <li><b>365</b> : envoi à chaque onglet ; un onglet fermé brutalement est oublié.</li>
   </ul>
 </template>
 
 <template id="t-life" data-c="#0ea5e9">
   <h3>lifespan() : démarrage et arrêt</h3>
   <p>Comme en A2, en plus court : plus de file à créer, plus de <code>loop</code> à passer au thread (il ne touche plus à asyncio).</p>
-  <pre class="json code-l code-api" data-hl="286,287,288,290,291,292,294">284|@asynccontextmanager
-285|async def lifespan(app: FastAPI):
-286|    tache = asyncio.create_task(emetteur())
-287|    threads = [threading.Thread(target=lire_kafka, name=&quot;kafka&quot;, daemon=True),
-288|               threading.Thread(target=surveiller, name=&quot;surveillance&quot;, daemon=True)]
-289|    for thread in threads:
-290|        thread.start()
-291|    yield
-292|    arret.set()
-293|    for thread in threads:
-294|        thread.join(timeout=5)
-295|    tache.cancel()
-296|
-297|
-298|app = FastAPI(lifespan=lifespan)</pre>
+  <pre class="json code-l code-api" data-hl="413,414,415,417,418,419,421">411|@asynccontextmanager
+412|async def lifespan(app: FastAPI):
+413|    tache = asyncio.create_task(emetteur())
+414|    threads = [threading.Thread(target=lire_kafka, name=&quot;kafka&quot;, daemon=True),
+415|               threading.Thread(target=surveiller, name=&quot;surveillance&quot;, daemon=True)]
+416|    for thread in threads:
+417|        thread.start()
+418|    yield
+419|    arret.set()
+420|    for thread in threads:
+421|        thread.join(timeout=5)
+422|    tache.cancel()
+423|
+424|
+425|app = FastAPI(lifespan=lifespan)</pre>
   <p>Avant <code>yield</code> : lancer <code>emetteur</code> (tâche asyncio) et les deux threads. Après <code>yield</code> (Ctrl+C) : <code>arret.set()</code>, attendre la fin de chaque thread (5 s au plus), annuler la tâche.</p>
 </template>
 
 <template id="t-conn" data-c="#0ea5e9">
   <h3>connexion(ws) : un appel par onglet</h3>
-  <pre class="json code-l code-api" data-hl="303,304,308">301|@app.websocket(&quot;/ws&quot;)
-302|async def connexion(ws: WebSocket) -&gt; None:
-303|    await ws.accept()
-304|    onglets.add(ws)
-305|    print(f&quot;[ws] onglet connecté ({len(onglets)})&quot;)
-306|    try:
-307|        while True:
-308|            await ws.receive_text()
-309|    except WebSocketDisconnect:
-310|        pass
-311|    finally:
-312|        onglets.discard(ws)
-313|        print(f&quot;[ws] onglet fermé ({len(onglets)})&quot;)</pre>
-  <p><b>308</b> : aujourd'hui, ce que dit l'onglet est reçu… et ignoré. C'est <b>ici</b> qu'on branchera les ordres venus de l'interface (ajouter un mot à la veille, lancer le connecteur).</p>
+  <pre class="json code-l code-api" data-hl="450,451,455">448|@app.websocket(&quot;/ws&quot;)
+449|async def connexion(ws: WebSocket) -&gt; None:
+450|    await ws.accept()
+451|    onglets.add(ws)
+452|    print(f&quot;[ws] onglet connecté ({len(onglets)})&quot;)
+453|    try:
+454|        while True:
+455|            await ws.receive_text()
+456|    except WebSocketDisconnect:
+457|        pass
+458|    finally:
+459|        onglets.discard(ws)
+460|        print(f&quot;[ws] onglet fermé ({len(onglets)})&quot;)</pre>
+  <p><b>394</b> : aujourd'hui, ce que dit l'onglet est reçu… et ignoré. C'est <b>ici</b> qu'on branchera les ordres venus de l'interface (ajouter un mot à la veille, lancer le connecteur).</p>
 </template>
 
 <template id="t-ui" data-c="#ec4899">
@@ -848,8 +914,8 @@ ws.onclose = () => setTimeout(ouvrir, 2000)   // live.py redémarre ? on se reco
   /* ---------- « la vie d'une seconde » pas à pas ---------- */
   const ETAPES = [
     {n: null, e: null, t: "Toutes les cases et flèches. Lance l'animation pour suivre une seconde dans la vie de <code>live.py</code>, ou clique sur une case pour son code."},
-    {n: ["n-life","n-lire","n-surv"], e: [], t: "<b>Démarrage, 1/2</b> : <code>lifespan()</code> exécute ses lignes dans l'ordre. Ligne 286, <code>create_task(emetteur())</code> <b>inscrit</b> emetteur sans le lancer. Ligne 290, <code>thread.start()</code>, une fois par thread : <code>lire_kafka()</code> et <code>surveiller()</code> <b>démarrent tout de suite</b>. Ce sont de vrais threads, ils n'attendent pas la boucle."},
-    {n: ["n-life","n-emet"], e: ["s0"], t: "<b>Démarrage, 2/2</b> : ligne 291, <code>yield</code>. lifespan se met en pause, la boucle asyncio reprend la main… et exécute enfin <code>emetteur()</code>, inscrit plus tôt. Sa 1re ligne : <code>await asyncio.sleep(1)</code>. Vu de loin, les deux semblent démarrer ensemble ; en réalité les threads partent un instant avant."},
+    {n: ["n-life","n-lire","n-surv"], e: [], t: "<b>Démarrage, 1/2</b> : <code>lifespan()</code> exécute ses lignes dans l'ordre. Ligne 413, <code>create_task(emetteur())</code> <b>inscrit</b> emetteur sans le lancer. Ligne 417, <code>thread.start()</code>, une fois par thread : <code>lire_kafka()</code> et <code>surveiller()</code> <b>démarrent tout de suite</b>. Ce sont de vrais threads, ils n'attendent pas la boucle."},
+    {n: ["n-life","n-emet"], e: ["s0"], t: "<b>Démarrage, 2/2</b> : ligne 418, <code>yield</code>. lifespan se met en pause, la boucle asyncio reprend la main… et exécute enfin <code>emetteur()</code>, inscrit plus tôt. Sa 1re ligne : <code>await asyncio.sleep(1)</code>. Vu de loin, les deux semblent démarrer ensemble ; en réalité les threads partent un instant avant."},
     {n: ["n-ui","n-conn"], e: ["s7"], t: "<b>Un onglet s'ouvre</b> : le navigateur ouvre <code>/ws</code> → FastAPI appelle <code>connexion(ws)</code>, qui range l'onglet dans <code>onglets</code>. Il recevra les prochains ticks."},
     {n: ["n-topic","n-lire"], e: ["s1"], t: "<b>Un message arrive</b> : le thread Kafka le reçoit par <code>poll()</code> (bloquant, d'où son thread à lui)."},
     {n: ["n-lire","n-cat"], e: ["s2"], t: "<b>On le range</b> : <code>categorie(\"app.bsky.feed.like.create\")</code> → <code>(\"like\", \"create\")</code>."},

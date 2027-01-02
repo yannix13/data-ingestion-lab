@@ -63,5 +63,66 @@ services:
     depends_on:
       - kafka
 
+  # --- 31/12 (séance 4) : la base lue par connecteurs/postgres.py
+  postgres:
+    image: postgres:16-alpine
+    container_name: bluesky-postgres
+    mem_limit: 256m
+    environment:
+      POSTGRES_USER: veille
+      POSTGRES_DB: veille
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à définir dans bluesky_project/.env}   # compose lit .env tout seul
+    ports:
+      - "127.0.0.1:5432:5432"               # joignable seulement depuis cette machine
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres:/docker-entrypoint-initdb.d:ro   # les .sql de ce dossier sont exécutés au 1er démarrage seulement (volume vide)
+
+  # --- 31/12 (séance 4) : le stockage de fichiers (même API que S3), rempli par consumers/archive/archiver.py
+  minio:
+    image: minio/minio:latest               # version du 07/09/2025, déjà sur ce Mac ; elle n'est plus téléchargeable sur Docker Hub
+    pull_policy: never                      # ne pas tenter de la télécharger : prendre l'image locale
+    container_name: bluesky-minio
+    mem_limit: 512m
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: veille
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:?à définir dans bluesky_project/.env}
+    ports:
+      - "127.0.0.1:9002:9000"               # l'API, pour Python (9002 sur le Mac : 9000 est déjà pris par php-fpm)
+      - "127.0.0.1:9001:9001"               # la page web
+    volumes:
+      - minio-data:/data
+
+  # --- 01/01 (séance 5) : Airflow lance nos scripts dans le bon ordre (page web : http://127.0.0.1:8082)
+  # « standalone » = tout Airflow dans un seul conteneur, avec une base SQLite : pour apprendre, pas pour la production
+  airflow:
+    build: ./airflow                        # apache/airflow + confluent-kafka (airflow/Dockerfile)
+    image: bluesky-airflow:3.4.1
+    container_name: bluesky-airflow
+    mem_limit: 3g
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"               # sans les dizaines de DAG d'exemple
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"  # un nouveau DAG ne part jamais tout seul
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "veille:admin"                          # utilisateur:rôle
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/mots_de_passe.json
+      # Les adresses vues depuis ce conteneur, lues par nos scripts (sur le Mac : localhost)
+      KAFKA_ADRESSE: kafka:29092
+      POSTGRES_ADRESSE: postgres:5432
+      MINIO_URL: http://minio:9000
+      AIRFLOW_PASSWORD: ${AIRFLOW_PASSWORD:?à définir dans bluesky_project/.env}
+    # $$ : laisse le conteneur lire la variable, au lieu de docker compose
+    command: bash -c 'echo "{\"veille\":\"$$AIRFLOW_PASSWORD\"}" > /opt/airflow/mots_de_passe.json && exec airflow standalone'
+    ports:
+      - "127.0.0.1:8082:8080"               # 8080 est déjà pris par Kafka UI
+    volumes:
+      - airflow-data:/opt/airflow           # la base d'Airflow (historique des lancements) et les logs
+      - ./airflow/dags:/opt/airflow/dags:ro # nos DAG : un fichier Python ajouté ici apparaît dans la page web
+      - .:/opt/bluesky:ro                   # nos scripts et le .env, en lecture seule
+      - ./data:/opt/bluesky/data            # sauf data/ : les connecteurs y notent leur date
+
 volumes:
   kafka-data:                               # avec name: bluesky → volume Docker "bluesky_kafka-data"
+  postgres-data:
+  minio-data:
+  airflow-data:

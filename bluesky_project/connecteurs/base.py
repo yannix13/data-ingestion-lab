@@ -1,5 +1,7 @@
 """Le code commun à tous les connecteurs. Ce fichier ne se lance pas : voir bluesky.py."""
+import fcntl
 import json
+import os
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -64,8 +66,13 @@ class BaseConnector(ABC):
         return (datetime.fromisoformat(etat[self.nom]) - self.marge).isoformat().replace("+00:00", "Z")
 
     def noter_date(self, date):
-        etat = self.lire_etat()
-        etat[self.nom] = date
         FICHIER_ETAT.parent.mkdir(exist_ok=True)
-        FICHIER_ETAT.write_text(json.dumps(etat, indent=2))
+        # Airflow lance les connecteurs en parallèle : un seul à la fois modifie le fichier, sinon l'un efface la date de l'autre
+        with open(FICHIER_ETAT.with_suffix(".lock"), "w") as verrou:
+            fcntl.flock(verrou, fcntl.LOCK_EX)           # attend que l'autre ait fini ; libéré à la sortie du with
+            etat = self.lire_etat()
+            etat[self.nom] = date
+            provisoire = FICHIER_ETAT.with_suffix(".tmp")
+            provisoire.write_text(json.dumps(etat, indent=2))
+            os.replace(provisoire, FICHIER_ETAT)         # d'un seul coup : personne ne lit un fichier à moitié écrit
         print(f"Date notée : {date}")

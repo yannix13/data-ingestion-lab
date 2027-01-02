@@ -20,6 +20,7 @@
   .btn{font:inherit;font-size:.86rem;font-weight:600;background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 12px;cursor:pointer}
   .btn:hover:not(:disabled){border-color:var(--c,var(--violet));color:var(--c,var(--violet))}
   .btn.on{background:var(--c,var(--violet));border-color:var(--c,var(--violet));color:#fff}
+  .btn.on:hover:not(:disabled){color:#fff}
   .btn:disabled{opacity:.45;cursor:not-allowed}
   .btn sup{font-size:.62rem;font-weight:800;margin-left:4px}
   .ms-btn{min-width:44px;font-family:ui-monospace,monospace}
@@ -96,13 +97,20 @@
       <a href="live.html" style="--c:#14b8a6"><i></i>A3 — live.py, le backend de l'interface</a>
       <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
       <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+      <div class="dd-titre">Anatomie : l'app en machines</div>
+      <a href="anatomie.html#ensemble" style="--c:var(--green)"><i></i>Vue d'ensemble</a>
+      <a href="anatomie.html#producer" style="--c:var(--violet)"><i></i>producer.py</a>
+      <a href="anatomie.html#topic" style="--c:var(--sky)"><i></i>Topic, lag et rebalance</a>
+      <a href="anatomie.html#stockage" style="--c:var(--pink)"><i></i>consumer.py et SQLite</a>
+      <a href="anatomie.html#connecteurs" style="--c:var(--orange)"><i></i>Les connecteurs</a>
+      <a href="anatomie.html#live" style="--c:var(--teal)"><i></i>live.py</a>
     </div>
   </div>
 </nav>
 
 <main class="large">
   <h1>Architecture animée</h1>
-  <p class="sous-titre">Le pipeline Bluesky × Kafka, construit milestone par milestone. En couleur : ce qui est construit et a tourné.
+  <p class="sous-titre">Le pipeline Bluesky × Kafka, construit étape par étape : <b>M</b> = milestone du projet, <b>S</b> = séance du cours (les connecteurs). En couleur : ce qui est construit et a tourné.
     Animé mais grisé : l'étape en cours, pas encore construite (simulation de ce que ça donnera). Gris pointillé et immobile : prévu plus tard. Clique sur une case pour le détail.</p>
 
   <div class="barre-outils">
@@ -110,7 +118,7 @@
     <span id="ms-boutons"></span>
     <span class="lbl" style="margin-left:10px">Mode</span>
     <button class="btn on" style="--c:var(--green)">Simulé</button>
-    <button class="btn" disabled title="Arrive quand le backend FastAPI existera (socle de l'app, M1)">Réel <sup>bientôt</sup></button>
+    <a class="btn" href="http://127.0.0.1:5173/#architecture" target="_blank" style="text-decoration:none;color:inherit" title="Le même schéma avec les vraies mesures. Il faut que live.py et npm run dev tournent.">Réel ↗</a>
     <span class="lbl" style="margin-left:10px">Vitesse</span>
     <button class="btn on vit" data-v="1">×1</button><button class="btn vit" data-v="10">×10</button>
     <button class="btn" id="pause">Pause</button>
@@ -119,12 +127,16 @@
     <span class="lbl">Labos de panne</span>
     <span id="labos"></span>
   </div>
-  <p class="note" style="margin:2px 0 0">Simulation au rythme réel mesuré en M0 (~440 événements/s, répartition de ta capture du 28/11). Chaque point qui circule ≈ un paquet d'événements.</p>
+  <div class="barre-outils">
+    <span class="lbl">Scripts batch</span>
+    <span id="labos-conn"></span>
+  </div>
+  <p class="note" style="margin:2px 0 0">Simulation au rythme réel mesuré en M0 (~440 événements/s, répartition de ta capture du 28/11). Chaque point qui circule ≈ un paquet d'événements. Les connecteurs et l'archivage ne tournent pas en continu : lance-les avec les boutons. En vrai, Airflow lance les quatre scripts à 8 h et 20 h.</p>
 
   <div id="schema">
     <svg id="svg"><g id="g-liens"></g><g id="g-points"></g></svg>
-    <div class="col" id="c-source"><h4>Source</h4></div>
-    <div class="col" id="c-producer"><h4>Producer</h4></div>
+    <div class="col" id="c-source"><h4>Sources</h4></div>
+    <div class="col" id="c-producer"><h4>Producers</h4></div>
     <div class="col" id="c-kafka"><h4>Kafka (broker bluesky-kafka)</h4></div>
     <div class="col" id="c-groups"><h4>Consumer groups</h4></div>
     <div class="col" id="c-dest"><h4>Destinations</h4></div>
@@ -146,13 +158,19 @@
 /* =====================================================================
    1. CONFIGURATION : l'étape où on en est, les types d'événements
    ===================================================================== */
-const ETAPE = 1;                 // ← milestone en cours : à avancer à chaque milestone
+// Les étapes, dans l'ordre où on les a faites. M = milestone du projet, S = séance du cours.
+const ETAPES = ['M0', 'M1', 'M2', 'M3', 'S3', 'S4', 'S5', 'M4', 'M5', 'M6', 'M7', 'M8'];
+const rang = e => ETAPES.indexOf(e);
+const ETAPE = 'S5';              // ← étape en cours : à avancer à chaque étape
 // Ce qui est VRAIMENT construit et a tourné. Le reste de l'étape en cours est animé mais grisé.
-const CONSTRUIT = new Set(['jetstream', 'producer', 'brut']);   // 05/12 : producer lancé, topic brut rempli
-let etapeVue = /^#M\d$/.test(location.hash) ? +location.hash[2] : ETAPE;   // ce qu'on affiche (architecture.html#M8 = tout)
+const CONSTRUIT = new Set(['jetstream', 'producer', 'brut', 'dashboard', 'app', 'g_stockage', 'sqlite',
+  'recherche', 'bskyconn', 'postgres', 'pgconn', 'veille', 'g_archive', 'minio', 'silver']);   // 02/01
+let etapeVue = ETAPES.includes(location.hash.slice(1)) ? location.hash.slice(1) : ETAPE;   // ce qu'on affiche (architecture.html#M8 = tout)
 const RYTHME = 440;              // événements par seconde (mesuré en M0)
 const NB_PARTITIONS = 6;
 const FILE_MAX = 100000;         // taille max de la file locale du producer (queue.buffering.max.messages)
+// Vitesse de g_stockage selon le nombre de consumers (messages/s). 1 et 3 : mesurés en M3. 2 : estimé.
+const LECTURE = {1:110, 2:150, 3:195};
 const TIMEOUT_S = 300;           // message.timeout.ms = 5 min : au-delà, un message en file échoue
 
 // Répartition mesurée dans la capture du 28/11 (9 115 événements)
@@ -170,27 +188,36 @@ function tirerType() { let r = Math.random(); for (const t of TYPES) { if ((r -=
    2. LES CASES DU SCHÉMA (ms = milestone où elles apparaissent)
    ===================================================================== */
 const NOEUDS = [
-  {id:'jetstream', col:'source',   ms:0, c:'var(--sky)',    t:'Bluesky Jetstream', s:'serveur public · WebSocket · PUSH'},
-  {id:'producer',  col:'producer', ms:1, c:'var(--violet)', t:'producer.py',       s:'enveloppe + clé did · zstd'},
-  {id:'brut',      col:'kafka',    ms:1, c:'var(--green)',  t:'bluesky.jetstream.v1', s:'6 partitions · clé did · 24 h', parts:true},
-  {id:'entites',   col:'kafka',    ms:4, c:'var(--teal)',   t:'bluesky.posts.v1 …', s:'5 topics par entité : posts, likes, reposts, follows, autres'},
-  {id:'trending',  col:'kafka',    ms:4, c:'var(--pink)',   t:'bluesky.trending.v1', s:'posts qui gagnent des likes (5 min)'},
-  {id:'alertes',   col:'kafka',    ms:4, c:'var(--red)',    t:'bluesky.alertes.v1', s:'comportements anormaux'},
-  {id:'dlq',       col:'kafka',    ms:6, c:'var(--red)',    t:'bluesky.jetstream.dlq', s:'messages illisibles'},
-  {id:'dashboard', col:'groups',   ms:1, c:'var(--orange)', t:'dashboard',  s:'backend FastAPI · 1 consumer · sans commit', groupe:true},
-  {id:'g_stockage',col:'groups',   ms:2, c:'var(--violet)', t:'g_stockage', s:'UPSERT event_id · commit manuel', groupe:true},
-  {id:'g_routage', col:'groups',   ms:4, c:'var(--teal)',   t:'g_routage',  s:'consumer + producer : découpe par entité', groupe:true},
-  {id:'g_stats',   col:'groups',   ms:4, c:'var(--pink)',   t:'g_stats',    s:'hashtags, langues, viralité', groupe:true},
-  {id:'g_alertes', col:'groups',   ms:4, c:'var(--red)',    t:'g_alertes',  s:'détection d\'anomalies', groupe:true},
-  {id:'app',       col:'dest',     ms:1, c:'var(--orange)', t:'App (navigateur)', s:'React · reçoit le backend en WebSocket'},
-  {id:'sqlite',    col:'dest',     ms:2, c:'var(--violet)', t:'SQLite',     s:'bluesky.db · stockage durable'},
-  {id:'annuaire',  col:'dest',     ms:8, c:'var(--sky)',    t:'Annuaire PLC', s:'enrichissement did → pseudo'},
+  {id:'jetstream', col:'source',   ms:'M0', c:'var(--sky)',    t:'Bluesky Jetstream', s:'serveur public · WebSocket · PUSH'},
+  {id:'producer',  col:'producer', ms:'M1', c:'var(--violet)', t:'producer.py',       s:'enveloppe + clé did · zstd'},
+  {id:'brut',      col:'kafka',    ms:'M1', c:'var(--green)',  t:'bluesky.jetstream.v1', s:'6 partitions · clé did · 24 h', parts:true},
+  {id:'recherche', col:'source',   ms:'S3', c:'var(--sky)',    t:'Bluesky recherche', s:'API REST searchPosts · on lui demande'},
+  {id:'bskyconn',  col:'producer', ms:'S3', c:'var(--violet)', t:'bluesky.py',        s:'connecteur · pull · batch · marge 1 h'},
+  {id:'veille',    col:'kafka',    ms:'S3', c:'var(--green)',  t:'bluesky.veille.v1', s:'3 partitions · 7 jours'},
+  {id:'postgres',  col:'source',   ms:'S4', c:'var(--teal)',   t:'PostgreSQL',        s:'table mentions · on lui envoie un SELECT'},
+  {id:'pgconn',    col:'producer', ms:'S4', c:'var(--violet)', t:'postgres.py',       s:'connecteur · pull · batch · marge 5 min'},
+  {id:'entites',   col:'kafka',    ms:'M4', c:'var(--teal)',   t:'bluesky.posts.v1 …', s:'5 topics par entité : posts, likes, reposts, follows, autres'},
+  {id:'trending',  col:'kafka',    ms:'M4', c:'var(--pink)',   t:'bluesky.trending.v1', s:'posts qui gagnent des likes (5 min)'},
+  {id:'alertes',   col:'kafka',    ms:'M4', c:'var(--red)',    t:'bluesky.alertes.v1', s:'comportements anormaux'},
+  {id:'dlq',       col:'kafka',    ms:'M6', c:'var(--red)',    t:'bluesky.jetstream.dlq', s:'messages illisibles'},
+  {id:'dashboard', col:'groups',   ms:'M1', c:'var(--orange)', t:'dashboard-live',  s:'live.py (FastAPI) · 1 consumer · sans commit', groupe:true},
+  {id:'g_stockage',col:'groups',   ms:'M2', c:'var(--violet)', t:'g_stockage', s:'consumer.py · INSERT OR IGNORE · commit manuel', groupe:true},
+  {id:'g_archive', col:'groups',   ms:'S4', c:'var(--teal)',   t:'g_archive',  s:'archiver.py · batch · dépose, puis commite', groupe:true},
+  {id:'g_routage', col:'groups',   ms:'M4', c:'var(--teal)',   t:'g_routage',  s:'consumer + producer : découpe par entité', groupe:true},
+  {id:'g_stats',   col:'groups',   ms:'M4', c:'var(--pink)',   t:'g_stats',    s:'hashtags, langues, viralité', groupe:true},
+  {id:'g_alertes', col:'groups',   ms:'M4', c:'var(--red)',    t:'g_alertes',  s:'détection d\'anomalies', groupe:true},
+  {id:'app',       col:'dest',     ms:'M1', c:'var(--orange)', t:'App (navigateur)', s:'React · reçoit le backend en WebSocket'},
+  {id:'sqlite',    col:'dest',     ms:'M2', c:'var(--violet)', t:'SQLite',     s:'bluesky.db · stockage durable'},
+  {id:'minio',     col:'dest',     ms:'S4', c:'var(--teal)',   t:'MinIO',      s:'bucket raw · un fichier .jsonl par lancement'},
+  {id:'silver',    col:'dest',     ms:'S5', c:'var(--green)',  t:'MinIO · silver', s:'silver.py · un fichier Parquet · une ligne par message'},
+  {id:'annuaire',  col:'dest',     ms:'M8', c:'var(--sky)',    t:'Annuaire PLC', s:'enrichissement did → pseudo'},
 ];
 const N = Object.fromEntries(NOEUDS.map(n => [n.id, n]));
 
 // Liaisons : [de, vers]. Une liaison existe dès que ses deux cases existent.
 const LIENS = [
   ['jetstream','producer'], ['producer','brut'],
+  ['recherche','bskyconn'], ['bskyconn','veille'], ['postgres','pgconn'], ['pgconn','veille'], ['veille','g_archive'], ['g_archive','minio'], ['minio','silver'],
   ['brut','dashboard'], ['dashboard','app'],
   ['brut','g_stockage'], ['g_stockage','sqlite'],
   ['brut','g_routage'], ['g_routage','entites'], ['entites','g_stats'], ['g_stats','trending'], ['trending','dashboard'],
@@ -202,14 +229,22 @@ const LIENS = [
    3. LES LABOS (chacun arrive avec son milestone)
    ===================================================================== */
 const LABOS = [
-  {id:'couper',   ms:1, t:'Couper Jetstream (4 s)'},
-  {id:'kafka',    ms:1, t:'Arrêter Kafka'},
-  {id:'ctrlc',    ms:1, t:'Ctrl+C le producer'},
-  {id:'reparer',  ms:1, t:'Tout réparer'},
-  {id:'kill',     ms:2, t:'kill -9 g_stockage avant commit'},
-  {id:'ajout',    ms:3, t:'Ajouter un consumer'},
-  {id:'poison',   ms:6, t:'Message empoisonné'},
-  {id:'rejeu',    ms:7, t:'Rejouer la dernière heure'},
+  {id:'couper',   ms:'M1', t:'Couper Jetstream (4 s)'},
+  {id:'kafka',    ms:'M1', t:'Arrêter Kafka'},
+  {id:'ctrlc',    ms:'M1', t:'Ctrl+C le producer'},
+  {id:'reparer',  ms:'M1', t:'Tout réparer'},
+  {id:'kill',     ms:'M2', t:'kill -9 g_stockage avant commit'},
+  {id:'ajout',    ms:'M3', t:'Ajouter un consumer'},
+  {id:'poison',   ms:'M6', t:'Message empoisonné'},
+  {id:'rejeu',    ms:'M7', t:'Rejouer la dernière heure'},
+  {id:'bsky',     ms:'S3', conn:true, t:'Lancer bluesky.py'},
+  {id:'insert',   ms:'S4', conn:true, t:'INSERT une ligne'},
+  {id:'soft',     ms:'S4', conn:true, t:'Soft delete'},
+  {id:'delete',   ms:'S4', conn:true, t:'DELETE'},
+  {id:'pg',       ms:'S4', conn:true, t:'Lancer postgres.py'},
+  {id:'archive',  ms:'S4', conn:true, t:'Lancer archiver.py'},
+  {id:'silver',   ms:'S5', conn:true, t:'Lancer silver.py'},
+  {id:'dag',      ms:'S5', conn:true, t:'Airflow : lancer le DAG veille'},
 ];
 
 /* =====================================================================
@@ -225,6 +260,10 @@ const S = {
   flash:Array(NB_PARTITIONS).fill(0),
   dashboardLu:0, parType:Object.fromEntries(TYPES.map(t => [t.id, 0])),
   debit:0, temps:0,
+  stockLu:0, stockMort:0, nbCons:1, ignores:0, aIgnorer:0,   // g_stockage : lus, secondes d'arrêt restantes, doublons
+  archive:{lus:0, fichiers:0, messages:0, relus:0}, silver:{lignes:0, relus:0}, relus:0, dagEnCours:false,   // relus = doublons des marges
+  veille:[0, 0, 0], bskyPosts:0, bskyNote:null,
+  pg:{lignes:3, aEnvoyer:3, suppressions:0, invisibles:0, dejaEnvoye:false, note:null},
 };
 const tailleFile = () => S.file.reduce((a, b) => a + b.n, 0);
 let vitesse = 1, enPause = false;
@@ -234,31 +273,33 @@ let vitesse = 1, enPause = false;
    ===================================================================== */
 const $ = s => document.querySelector(s);
 const fmt = n => Math.floor(n).toLocaleString('fr-FR');
-const actif = n => n.ms <= ETAPE;                 // fait partie de l'étape en cours (ou d'avant) → animé
+const actif = n => rang(n.ms) <= rang(ETAPE);                 // fait partie de l'étape en cours (ou d'avant) → animé
 const construit = n => CONSTRUIT.has(n.id);         // déjà construit pour de vrai → en couleur
-const visible = n => n.ms <= etapeVue;
+const visible = n => rang(n.ms) <= rang(etapeVue);
 
 function construireCases() {
   for (const n of NOEUDS) {
     const el = document.createElement('div');
     el.className = 'noeud'; el.id = 'n-' + n.id; el.style.setProperty('--c', n.c);
     el.onclick = () => ouvrir(n.id);
-    el.innerHTML = `<div class="t"><span>${n.t}</span><span class="tag">M${n.ms}</span></div><div class="s">${n.s}</div><div class="m" id="m-${n.id}"></div>`;
+    el.innerHTML = `<div class="t"><span>${n.t}</span><span class="tag">${n.ms}</span></div><div class="s">${n.s}</div><div class="m" id="m-${n.id}"></div>`;
     if (n.id === 'producer') el.innerHTML += `<a href="producer.html" onclick="event.stopPropagation()" style="display:inline-block;margin-top:8px;font-size:.78rem;font-weight:700;color:#fff;background:var(--violet);border-radius:8px;padding:3px 10px;text-decoration:none">📄 voir le code en détail →</a>`;
     if (n.parts) el.innerHTML += `<div class="parts">${S.offsets.map((_, p) => `<div class="part" id="p${p}"><b>P${p} <span id="po${p}">0</span></b><small>leader b1</small></div>`).join('')}</div>`;
     $('#c-' + n.col).appendChild(el);
   }
-  $('#ms-boutons').innerHTML = [0,1,2,3,4,5,6,7,8].map(m =>
-    `<button class="btn ms-btn ${m === ETAPE ? 'ici' : ''}" data-m="${m}" title="${m === ETAPE ? 'on est ici' : ''}">M${m}</button>`).join(' ');
-  document.querySelectorAll('.ms-btn').forEach(b => b.onclick = () => { etapeVue = +b.dataset.m; appliquerEtape(); });
-  $('#labos').innerHTML = LABOS.map(l =>
-    `<button class="btn labo" data-l="${l.id}" ${l.ms > ETAPE ? 'disabled' : ''} style="--c:var(--red)" title="${l.ms > ETAPE ? 'arrive en M' + l.ms : ''}">${l.t}${l.ms > ETAPE ? '<sup>M' + l.ms + '</sup>' : ''}</button>`).join(' ');
+  $('#ms-boutons').innerHTML = ETAPES.map(m =>
+    `<button class="btn ms-btn ${m === ETAPE ? 'ici' : ''}" data-m="${m}" title="${m === ETAPE ? 'on est ici' : ''}">${m}</button>`).join(' ');
+  document.querySelectorAll('.ms-btn').forEach(b => b.onclick = () => { etapeVue = b.dataset.m; appliquerEtape(); });
+  const boutons = liste => liste.map(l =>
+    `<button class="btn labo" data-l="${l.id}" ${rang(l.ms) > rang(ETAPE) ? 'disabled' : ''} style="--c:${l.conn ? 'var(--violet)' : 'var(--red)'}" title="${rang(l.ms) > rang(ETAPE) ? 'arrive en ' + l.ms : ''}">${l.t}${rang(l.ms) > rang(ETAPE) ? '<sup>' + l.ms + '</sup>' : ''}</button>`).join(' ');
+  $('#labos').innerHTML = boutons(LABOS.filter(l => !l.conn));
+  $('#labos-conn').innerHTML = boutons(LABOS.filter(l => l.conn));
   document.querySelectorAll('.labo').forEach(b => b.onclick = () => labo(b.dataset.l));
   appliquerEtape();
 }
 
 function appliquerEtape() {
-  document.querySelectorAll('.ms-btn').forEach(b => b.classList.toggle('on', +b.dataset.m === etapeVue));
+  document.querySelectorAll('.ms-btn').forEach(b => b.classList.toggle('on', b.dataset.m === etapeVue));
   for (const n of NOEUDS) {
     const el = $('#n-' + n.id);
     el.classList.toggle('cache', !visible(n));
@@ -295,8 +336,24 @@ function majCases() {
     + `<div class="cons"><span>c1 : P0 P1 P2 P3 P4 P5</span></div>`;
   // App
   $('#m-app').innerHTML = `<div class="legende">${TYPES.slice(0, 5).map(t => `<span><i style="background:${t.c}"></i>${t.id} ${fmt(S.parType[t.id])}</span>`).join('')}</div>`;
-  // Cases prévues : rappel de la milestone
-  for (const n of NOEUDS) if (!actif(n)) $('#m-' + n.id).textContent = `prévu en M${n.ms}`;
+  // Groupe g_stockage : il lit moins vite que le producer n'écrit, donc le lag monte (mesuré en M3)
+  const lag = fin - S.stockLu, base = 6 / S.nbCons;
+  $('#m-g_stockage').innerHTML = `<span class="lag ${lag > 1000 ? 'haut' : ''}">lag ${fmt(lag)}</span> <span style="color:var(--muted)">~${LECTURE[S.nbCons]} msg/s</span>`
+    + (S.stockMort > 0 ? `<div class="etat ko">tué, relance en cours</div>`
+      : `<div class="cons">${Array.from({length:S.nbCons}, (_, i) => `<span>c${i + 1} : ${Array.from({length:base}, (_, k) => 'P' + (i * base + k)).join(' ')}</span>`).join('')}</div>`);
+  $('#n-g_stockage').classList.toggle('panne', S.stockMort > 0);
+  $('#m-sqlite').innerHTML = `${fmt(S.stockLu - S.ignores)} lignes<br>doublons ignorés ${fmt(S.ignores)}`;
+  // Les connecteurs
+  $('#m-bskyconn').innerHTML = S.bskyNote ? `date notée : ${S.bskyNote}` : 'au repos, aucune date notée';
+  $('#m-postgres').innerHTML = `${fmt(S.pg.lignes)} lignes<br>à envoyer : ${fmt(S.pg.aEnvoyer)}`;
+  $('#m-pgconn').innerHTML = S.pg.note ? `date notée : ${S.pg.note}` : 'au repos, aucune date notée';
+  $('#m-veille').innerHTML = S.kafkaOk ? `total ${fmt(S.veille.reduce((a, b) => a + b, 0))} messages<div class="cons">${S.veille.map((v, i) => `<span>P${i} ${fmt(v)}</span>`).join('')}</div>` : '<span class="etat ko">broker arrêté</span>';
+  $('#m-g_archive').innerHTML = `<span class="lag">lag ${fmt(S.veille.reduce((a, b) => a + b, 0) - S.archive.lus)}</span> <span style="color:var(--muted)">au repos entre deux lancements</span>`;
+  $('#m-minio').innerHTML = `${fmt(S.archive.fichiers)} fichier(s)<br>${fmt(S.archive.messages)} messages`;
+  $('#m-silver').innerHTML = `${fmt(S.silver.lignes)} lignes<br>doublons écartés ${fmt(S.silver.relus)}`;
+  $('#n-veille').classList.toggle('panne', !S.kafkaOk);
+  // Cases prévues : rappel de l'étape
+  for (const n of NOEUDS) if (!actif(n)) $('#m-' + n.id).textContent = `prévu en ${n.ms}`;
 }
 
 /* =====================================================================
@@ -316,10 +373,13 @@ function tracerLiens() {
     const x1 = (versDroite ? ra.right : ra.left) - base.left, y1 = ra.top + ra.height / 2 - base.top;
     const x2 = (versDroite ? rb.left : rb.right) - base.left, y2 = rb.top + rb.height / 2 - base.top;
     const dx = Math.max(40, Math.abs(x2 - x1) / 2) * (versDroite ? 1 : -1);
+    const xm = ra.left + ra.width / 2 - base.left;   // même colonne : trait vertical, du bas de A au haut de B
+    const trace = A.col === B.col ? `M${xm},${ra.bottom - base.top} L${xm},${rb.top - base.top}`
+      : `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
     const cle = a + '>' + b; garder.add(cle);
     let p = gl.querySelector(`[data-k="${cle}"]`);
     if (!p) { p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.dataset.k = cle; gl.appendChild(p); }
-    p.setAttribute('d', `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`);
+    p.setAttribute('d', trace);
     const vivant = actif(A) && actif(B), reel = construit(A) && construit(B);
     p.setAttribute('fill', 'none');
     p.setAttribute('stroke', vivant && reel ? 'color-mix(in srgb,' + A.c + ' 55%,#fff)' : vivant ? '#cbd5e1' : '#dfe4ec');
@@ -359,9 +419,29 @@ function pas() {
   majCases();
 }
 
+// g_stockage : lit ce qu'il peut, écrit dans SQLite, puis commite. Il avance tant qu'il reste du lag, même producer arrêté.
+function lireStockage(dt) {
+  if (S.stockMort > 0) { S.stockMort -= dt; if (S.stockMort <= 0) journal('g_stockage relancé : il reprend à son dernier commit, relit le message déjà écrit → INSERT OR IGNORE : ignorés 1', 'ok'); return; }
+  const n = Math.min(S.offsets.reduce((a, b) => a + b, 0) - S.stockLu, Math.round(LECTURE[S.nbCons] * dt));
+  if (n <= 0) return;
+  S.stockLu += n;
+  const doublons = Math.min(S.aIgnorer, n); S.aIgnorer -= doublons; S.ignores += doublons;
+  if (Math.random() < .5) { lancerPoint('brut>g_stockage', tirerType().c); lancerPoint('g_stockage>sqlite', '#8b5cf6'); }
+}
+
+// Un connecteur envoie n messages dans bluesky.veille.v1. Renvoie false si Kafka ne confirme pas.
+function envoyerVeille(nom, source, n) {
+  for (let i = 0; i < Math.min(n, 6); i++) setTimeout(() => lancerPoint(`${source}>${nom}`, '#14b8a6'), i * 120);
+  if (!S.kafkaOk) { journal(`${n} reçus | 0 livrés → RuntimeError : la date n'est pas notée, rien n'est perdu, il suffira de relancer`, 'ko'); return false; }
+  for (let i = 0; i < Math.min(n, 6); i++) setTimeout(() => lancerPoint(`${nom}>veille`, '#14b8a6'), 500 + i * 120);
+  for (let i = 0; i < n; i++) S.veille[Math.floor(Math.random() * 3)]++;
+  return true;
+}
+
 function unPas(dt) {
   S.temps += dt;
   S.flash = S.flash.map(x => Math.max(0, x - 1));
+  if (S.kafkaOk) lireStockage(dt);
   // ① Jetstream pousse vers le producer
   let recus = 0;
   if (S.producerOk && S.jetstreamOk && tailleFile() < FILE_MAX) {
@@ -412,8 +492,8 @@ function labo(id) {
       const duree = S.temps - S.coupureDebut;
       S.jetstreamOk = true;
       S.rattrapage = Math.round((duree + 2) * RYTHME);
-      S.doublons += 2 * RYTHME;
-      journal(`Reconnexion avec ?cursor=dernier time_us − 2 s → Jetstream rejoue ${fmt(S.rattrapage)} événements, dont ~${fmt(2 * RYTHME)} déjà envoyés (doublons, même event_id : écartés en M2)`, 'att');
+      S.doublons += 2 * RYTHME; S.aIgnorer += 2 * RYTHME;
+      journal(`Reconnexion avec ?cursor=dernier time_us − 2 s → Jetstream rejoue ${fmt(S.rattrapage)} événements, dont ~${fmt(2 * RYTHME)} déjà envoyés (doublons, même event_id : écartés par g_stockage)`, 'att');
     }, 4000 / vitesse);
   }
   if (id === 'kafka') {
@@ -437,8 +517,72 @@ function labo(id) {
       $('[data-l="ctrlc"]').textContent = 'Ctrl+C le producer';
     }
   }
+  if (id === 'kill' && S.stockMort <= 0) {
+    S.stockMort = 4; S.aIgnorer += 1;
+    journal('kill -9 après l\'écriture dans SQLite, avant le commit : personne ne lit plus, le lag monte', 'ko');
+  }
+  if (id === 'ajout') {
+    S.nbCons = S.nbCons % 3 + 1;
+    $('[data-l="ajout"]').textContent = S.nbCons === 3 ? 'Revenir à 1 consumer' : 'Ajouter un consumer';
+    journal(`Rebalance : ${S.nbCons} consumer${S.nbCons > 1 ? 's' : ''} dans g_stockage, ${6 / S.nbCons} partitions chacun, ~${LECTURE[S.nbCons]} msg/s`
+      + (S.nbCons === 3 ? ' (pas ×3 : SQLite n\'a qu\'un écrivain à la fois)' : ''), 'att');
+  }
+  const heure = () => new Date().toLocaleTimeString('fr-FR'), pg = S.pg;
+  if (id === 'bsky') {
+    const relus = S.bskyNote ? 3 : 0, n = 5 + Math.floor(Math.random() * 30) + relus;
+    if (envoyerVeille('bskyconn', 'recherche', n)) {
+      S.bskyNote = heure(); S.relus += relus;
+      journal(`bluesky.py : ${n} reçus | ${n} livrés${relus ? `, dont ${relus} relus dans la marge d'1 h (même event_id)` : ''} → date notée, puis il s'arrête`, 'ok');
+    }
+  }
+  if (id === 'insert') { pg.lignes++; pg.aEnvoyer++; journal('INSERT : la ligne est dans PostgreSQL. Kafka n\'en sait rien tant que postgres.py n\'a pas tourné', 'att'); }
+  if (id === 'soft' && pg.lignes) { pg.aEnvoyer++; pg.suppressions++; journal('Soft delete (UPDATE de deleted_at et updated_at) : la ligne reste dans la table, postgres.py la verra', 'att'); }
+  if (id === 'delete' && pg.lignes) {
+    pg.lignes--; pg.aEnvoyer = Math.min(pg.aEnvoyer, pg.lignes); pg.suppressions = Math.min(pg.suppressions, pg.aEnvoyer); pg.invisibles++;
+    journal('DELETE : la ligne n\'existe plus, le SELECT de postgres.py ne pourra pas la renvoyer', 'ko');
+  }
+  if (id === 'pg') {
+    const relues = pg.dejaEnvoye && pg.lignes > pg.aEnvoyer ? 1 : 0, n = pg.aEnvoyer + relues;
+    if (envoyerVeille('pgconn', 'postgres', n)) {
+      journal(`postgres.py : ${n} reçus | ${n} livrés${pg.suppressions ? `, dont ${pg.suppressions} mention.supprimee` : ''}${relues ? ', dont 1 relue dans la marge de 5 min (même event_id)' : ''}`, 'ok');
+      if (pg.invisibles) journal(`${pg.invisibles} DELETE jamais signalé(s) à Kafka : suppression invisible. Solutions : soft delete ou CDC`, 'ko');
+      if (n) { pg.note = heure(); pg.dejaEnvoye = true; S.relus += relues; }
+      pg.aEnvoyer = pg.suppressions = pg.invisibles = 0;
+    }
+  }
+  if (id === 'archive') {
+    const n = S.veille.reduce((a, b) => a + b, 0) - S.archive.lus;
+    if (!S.kafkaOk) journal('archiver.py : Kafka injoignable, rien n\'est archivé', 'ko');
+    else if (!n) journal('archiver.py : aucun nouveau message, pas de fichier créé', 'att');
+    else {
+      for (let i = 0; i < Math.min(n, 6); i++) {
+        setTimeout(() => lancerPoint('veille>g_archive', '#14b8a6'), i * 120);
+        setTimeout(() => lancerPoint('g_archive>minio', '#14b8a6'), 700 + i * 120);
+      }
+      S.archive.lus += n; S.archive.messages += n; S.archive.fichiers++; S.archive.relus = S.relus;
+      journal(`archiver.py : ${n} messages → 1 fichier .jsonl dans raw, puis commit. Les messages restent aussi dans le topic, jusqu'à la fin des 7 jours`, 'ok');
+    }
+  }
+  if (id === 'silver') {
+    if (!S.archive.messages) journal('silver.py : rien dans raw, lance d\'abord archiver.py', 'att');
+    else {
+      for (let i = 0; i < 4; i++) setTimeout(() => lancerPoint('minio>silver', '#22c55e'), i * 120);
+      S.silver = {lignes:S.archive.messages - S.archive.relus, relus:S.archive.relus};
+      journal(`silver.py : ${S.archive.messages} messages bruts → ${S.silver.lignes} lignes. Le fichier Parquet est remplacé : relancer donne le même résultat`, 'ok');
+    }
+  }
+  if (id === 'dag' && !S.dagEnCours) {
+    if (!S.kafkaOk) journal('DAG veille : bluesky et postgres échouent (Kafka arrêté), archiver et silver passent en upstream_failed. Relance Kafka, puis le DAG', 'ko');
+    else {
+      S.dagEnCours = true;
+      journal('DAG veille : bluesky et postgres en parallèle → archiver → silver', 'att');
+      labo('bsky'); labo('pg');
+      setTimeout(() => labo('archive'), 2200);
+      setTimeout(() => { labo('silver'); S.dagEnCours = false; }, 4400);
+    }
+  }
   if (id === 'reparer') {
-    S.jetstreamOk = S.kafkaOk = S.producerOk = true;
+    S.jetstreamOk = S.kafkaOk = S.producerOk = true; S.stockMort = 0;
     $('[data-l="kafka"]').textContent = 'Arrêter Kafka'; $('[data-l="ctrlc"]').textContent = 'Ctrl+C le producer';
     journal('Tout est réparé', 'ok');
   }
@@ -469,26 +613,55 @@ const INFO = {
     <h5>Réglages</h5><p>6 partitions (parallélisme des consumers jusqu'à 6) · clé <code>did</code> → partition = <code>hash(did) % 6</code> · rétention 24 h · segments d'1 h · un seul broker (<code>leader b1</code>).</p>
     ${pre('docker exec bluesky-kafka kafka-topics --bootstrap-server localhost:9092 --create \\\n  --topic bluesky.jetstream.v1 --partitions 6 --replication-factor 1 \\\n  --config retention.ms=86400000 --config segment.ms=3600000', 'bash')}
     <h5>Ce que montrent les cases P0…P5</h5><p>L'<b>offset de fin</b> de chaque partition : le numéro du prochain message écrit. Ils montent tous à peu près au même rythme : la clé did répartit bien.</p>`,
+  recherche: `<h5>C'est quoi</h5><p>L'API REST de Bluesky : elle ne répond que si on l'interroge. On lui donne un mot et une date, elle renvoie les posts page par page (curseur).</p>
+    ${pre('GET https://bsky.social/xrpc/app.bsky.feed.searchPosts?q=kafka&sort=latest&limit=100&since=…')}
+    <h5>À savoir</h5><p>Il faut un compte : 10 connexions par 24 h.</p>`,
+  bskyconn: `<h5>C'est quoi</h5><p>Le connecteur REST de la séance 3 (<code>connecteurs/bluesky.py</code>). Il hérite de <code>BaseConnector</code> : il écrit seulement <code>extract()</code> et <code>to_event()</code>.</p>
+    <h5>Ce qu'il fait</h5><ol><li>lit la dernière date notée, moins 1 h de marge</li><li>demande toutes les pages</li><li>envoie les posts dans Kafka et attend les confirmations</li><li>note la nouvelle date, puis s'arrête</li></ol>
+    ${pre('python bluesky_project/connecteurs/bluesky.py kafka', 'bash')}
+    <p>Détail : <a href="notions.html">Notions, §8</a>.</p>`,
+  veille: `<h5>C'est quoi</h5><p>Un topic, deux connecteurs. Chaque message a la même enveloppe, et le champ <code>source</code> dit d'où il vient : <code>bluesky-recherche</code> ou <code>postgres-mentions</code>.</p>
+    <h5>Les doublons</h5><p>Les marges renvoient des éléments déjà envoyés. Ils restent dans le topic : <code>g_archive</code> les copie tels quels, on les écarte à la lecture avec <code>event_id</code>.</p>`,
+  postgres: `<h5>C'est quoi</h5><p>Le conteneur <code>bluesky-postgres</code>, avec une table <code>mentions</code> (<code>id, mot, texte, updated_at, deleted_at</code>).</p>
+    ${pre("INSERT INTO mentions (mot, texte) VALUES ('kafka', 'Ma nouvelle ligne');\n\n-- soft delete : la ligne reste, le connecteur la verra\nUPDATE mentions SET deleted_at = now(), updated_at = now() WHERE id = 2;", 'sql')}
+    <h5>À tester avec les boutons</h5><p><b>INSERT</b> puis <b>Lancer postgres.py</b> : la ligne part. <b>DELETE</b> puis <b>Lancer</b> : Kafka n'est jamais prévenu. <b>Soft delete</b> puis <b>Lancer</b> : un message <code>mention.supprimee</code> part.</p>`,
+  pgconn: `<h5>C'est quoi</h5><p>Le connecteur base de données de la séance 4 (<code>connecteurs/postgres.py</code>). Même <code>BaseConnector</code> que <code>bluesky.py</code> : un <code>SELECT</code> remplace les appels à l'API.</p>
+    ${pre('SELECT id, mot, texte, updated_at, deleted_at FROM mentions\nWHERE updated_at > :depuis        -- dernière date notée, moins 5 min\nORDER BY updated_at, id', 'sql')}
+    <h5>Les trois pièges</h5><p>Suppression invisible, transaction lente, dates identiques : <a href="notions.html">Notions, §8e</a>.</p>`,
   entites: `<h5>Prévu en M4</h5><p>Le topic brut découpé par entité (option C) : <code>bluesky.posts.v1</code>, <code>.likes.v1</code>, <code>.reposts.v1</code>, <code>.follows.v1</code>, <code>.autres.v1</code>. Écrit par <code>g_routage</code>. Un consumer qui ne veut que les posts ne lit plus 55 % de likes pour rien.</p>`,
   trending: `<h5>Prévu en M4</h5><p>Écrit par <code>g_stats</code> : les posts qui gagnent des likes le plus vite sur une fenêtre de 5 min. Lu par le backend pour le panneau Viralité.</p>`,
   alertes: `<h5>Prévu en M4</h5><p>Écrit par <code>g_alertes</code> : un comportement anormal (ex. un compte qui fait 50 follows en 1 min). Topic dérivé.</p>`,
   dlq: `<h5>Prévu en M6</h5><p>Dead Letter Queue : les messages qu'un consumer n'arrive pas à lire sont mis de côté ici au lieu de bloquer tout le groupe.</p>`,
-  dashboard: `<h5>C'est quoi</h5><p>Le backend FastAPI de l'app : un consumer Kafka comme un autre (groupe <code>dashboard</code>), qui pousse vers le navigateur en WebSocket. Un navigateur ne parle pas le protocole Kafka.</p>
+  dashboard: `<h5>C'est quoi</h5><p>Le backend FastAPI de l'app : un consumer Kafka comme un autre (<code>live.py</code>, groupe <code>dashboard-live</code>), qui pousse vers le navigateur en WebSocket. Un navigateur ne parle pas le protocole Kafka.</p>
     <h5>Réglages</h5><p><code>auto.offset.reset=latest</code> et pas de commit : il veut le direct, pas l'historique. S'il redémarre, il repart de maintenant.</p>
     <h5>Le lag</h5><p>Lag = offset de fin − position du groupe, additionné sur les 6 partitions. Ici ~0 : il suit le rythme.</p>`,
-  g_stockage: `<h5>Prévu en M2</h5><p>Range chaque événement dans SQLite avec un UPSERT sur <code>event_id</code> (les doublons du cursor sont écartés ici). Commit manuel <b>après</b> traitement → at-least-once. En M3 : plusieurs consumers, lag, rebalancing.</p>`,
+  g_stockage: `<h5>C'est quoi</h5><p><code>consumers/stockage/consumer.py</code> : range chaque événement dans SQLite avec <code>INSERT OR IGNORE</code> sur <code>event_id</code> (les doublons sont écartés ici). Commit manuel <b>après</b> l'écriture → at-least-once.</p>
+    <h5>Pourquoi le lag monte</h5><p>Un consumer lit ~110 msg/s (il attend la confirmation de chaque commit), le flux en apporte ~440. Avec 3 consumers : ~195 msg/s, pas ×3, car SQLite n'a qu'un écrivain à la fois. Arrête le producer : le retard se rattrape.</p>
+    <p>Détail : <a href="m2-stockage.html">page M2</a> et <a href="m3-lag.html">page M3</a>.</p>`,
+  g_archive: `<h5>C'est quoi</h5><p><code>consumers/archive/archiver.py</code> : un consumer <b>batch</b>. Il lit tout ce qui est arrivé depuis son dernier commit, dépose <b>un</b> fichier dans MinIO, puis s'arrête.</p>
+    ${pre('python bluesky_project/consumers/archive/archiver.py                       # archiver\npython bluesky_project/consumers/archive/archiver.py --relire 2026-12-31   # relire un jour', 'bash')}
+    <h5>L'ordre</h5><p>Dépôt du fichier, <b>puis</b> commit. Un crash entre les deux donne un deuxième fichier avec les mêmes messages : des doublons, pas de perte.</p>`,
+  minio: `<h5>C'est quoi</h5><p>Un serveur de fichiers qu'on utilise en HTTP, avec la même API qu'Amazon S3. Kafka efface les messages de ce topic au bout de 7 jours, ces fichiers restent.</p>
+    ${pre('raw / bluesky/veille/date=2026-12-31/messages-20h30m21.jsonl\n↑ bucket  ↑ clé (le nom complet du fichier)')}
+    <h5>Où regarder</h5><p>Dans le dashboard : onglet Architecture, case MinIO, clic sur un fichier. Ou la page web de MinIO, <code>http://127.0.0.1:9001</code>.</p>
+    <p>Détail : <a href="notions.html">Notions, §9</a>.</p>`,
+  silver: `<h5>C'est quoi</h5><p>La version propre des données : un seul fichier, <code>silver/veille/messages.parquet</code>, écrit par <code>transformation/silver.py</code>. C'est lui que lit l'onglet Veille du dashboard.</p>
+    <h5>Ce que fait silver.py</h5><ol><li>lit <b>tous</b> les fichiers de <code>raw</code></li><li>garde une ligne par post ou mention : la version la plus récente</li><li>remplace le fichier Parquet</li></ol>
+    ${pre('python bluesky_project/transformation/silver.py', 'bash')}
+    <h5>Relancer sans doublon</h5><p>Il recalcule tout et remplace son fichier : c'est <b>idempotent</b>. Vérifié le 02/01 avec un Clear du DAG : <code>raw</code> passe de 1 039 à 1 047 messages, <code>silver</code> de 962 à 963 lignes (1 vraie nouvelle), 0 doublon.</p>
+    <h5>Qui le lance</h5><p>Airflow, à la fin du DAG <code>veille</code>, à 8 h et 20 h. Détail : <a href="notions.html">Notions, §10</a>.</p>`,
   g_routage: `<h5>Prévu en M4</h5><p>Un consumer qui est aussi producer : lit le brut, republie chaque message dans le topic de son entité.</p>`,
   g_stats: `<h5>Prévu en M4</h5><p>Compte hashtags (<code>facets</code> #tag), langues (<code>langs</code>), likes par post. Avec état (unlike → retrouver le post).</p>`,
   g_alertes: `<h5>Prévu en M4</h5><p>Détecte les comportements anormaux et publie dans <code>bluesky.alertes.v1</code>.</p>`,
   app: `<h5>C'est quoi</h5><p>Le dashboard React dans le navigateur. Il ne voit jamais Kafka : il reçoit des données déjà agrégées du backend (pas 440 messages/s).</p>
-    <h5>Panneaux</h5><p>M1 : Pouls du réseau, Feed en direct. Puis Salle des machines (M2-M3), Viralité, Hashtags, Langues, Alertes (M4), Rejeu (M7).</p>`,
-  sqlite: `<h5>Prévu en M2</h5><p>Le stockage durable : <code>bluesky_project/bluesky.db</code> (ignoré par Git). Clé primaire <code>event_id</code>.</p>`,
+    <h5>Panneaux</h5><p>Onglets Dashboard, Architecture (le schéma avec les vraies mesures), Veille (les données de <code>silver</code>) et Vue 3D. Prévus : Viralité, Hashtags, Langues, Alertes (M4), Rejeu (M7).</p>`,
+  sqlite: `<h5>C'est quoi</h5><p>Le stockage durable : <code>bluesky_project/data/bluesky.db</code> (ignoré par Git). Clé primaire <code>event_id</code>.</p>`,
   annuaire: `<h5>Prévu en M8</h5><p>Enrichissement : le flux ne donne que le did. On demande le pseudo à l'annuaire / l'API publique, avec un cache pour ne pas refaire la requête.</p>`,
 };
 function ouvrir(id) {
   const n = N[id];
   $('#modale-boite').style.setProperty('--c', n.c);
-  $('#m-sur').textContent = `${{source:'Source', producer:'Producer', kafka:'Topic Kafka', groups:'Consumer group', dest:'Destination'}[n.col]} · M${n.ms} · ${construit(n) ? 'construit' : actif(n) ? 'à construire (étape en cours)' : 'prévu'}`;
+  $('#m-sur').textContent = `${{source:'Source', producer:'Producer', kafka:'Topic Kafka', groups:'Consumer group', dest:'Destination'}[n.col]} · ${n.ms} · ${construit(n) ? 'construit' : actif(n) ? 'à construire (étape en cours)' : 'prévu'}`;
   $('#m-titre').textContent = n.t;
   $('#m-corps').innerHTML = INFO[id] || '';
   $('#m-corps').querySelectorAll('pre[class*="language-"]').forEach(el => hljs.highlightElement(el));
@@ -514,7 +687,7 @@ majCases();
 requestAnimationFrame(tracerLiens);
 setInterval(pas, 100);
 requestAnimationFrame(animerPoints);
-journal('Simulation de l\'état M1 : Jetstream → producer.py → bluesky.jetstream.v1 → dashboard → app', 'ok');
+journal('Simulation. En continu : Jetstream → producer.py → bluesky.jetstream.v1 → g_stockage et dashboard-live. À la demande : les deux connecteurs → bluesky.veille.v1 → archiver.py → MinIO → silver.py', 'ok');
 </script>
 </body>
 </html>

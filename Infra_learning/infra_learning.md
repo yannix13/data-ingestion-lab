@@ -401,3 +401,27 @@ Prérequis faits (swap + MySQL coupé), repo cloné. Prochaine étape : Étape 1
 - Mais le certificat n'est que la 1re barrière : ensuite Zscaler applique sa **politique** → `403 Forbidden`, « Not allowed to browse Social Networking category » pour `public.api.bsky.app`, `api.bsky.app`, `bsky.social`. Jetstream (`*.bsky.network`) n'est ni déchiffré ni bloqué.
 - Conséquence : l'API REST Bluesky (connecteur `searchPosts`) se travaille depuis un autre réseau (maison) ou depuis le VPS. On ne contourne pas une politique d'entreprise.
 - Diagnostic utile : `curl -sv URL` (lignes `CONNECT`, `issuer:`), `openssl s_client -proxy hôte:port -connect site:443 -showcerts`, et lire l'en-tête `Server: Zscaler` d'une réponse 403.
+
+## 31/12/2026 — PostgreSQL dans le compose Bluesky
+
+- Les fichiers `.sql` de `/docker-entrypoint-initdb.d` ne sont exécutés qu'au **premier démarrage, quand le volume est vide**. Modifier le fichier ensuite ne change pas la table existante : il a fallu un `ALTER TABLE mentions ADD COLUMN deleted_at` à la main. En projet réel, c'est le rôle des migrations.
+- Même règle pour `POSTGRES_PASSWORD` : le changer dans `.env` après coup ne change pas le mot de passe déjà enregistré dans la base.
+- `docker compose` lit tout seul le `.env` placé à côté du `docker-compose.yml`. `${POSTGRES_PASSWORD:?message}` arrête la commande avec un message clair si la variable manque.
+- `docker compose up -d postgres` démarre seulement ce service : Kafka n'a pas été redémarré.
+- `127.0.0.1:5432`, `mem_limit: 256m` ; environ 72 Mo utilisés au repos.
+
+## 31/12/2026 — MinIO dans le compose Bluesky
+
+- `minio/minio` n'est plus téléchargeable sur Docker Hub (accès refusé le 31/12). On utilise l'image du 07/09/2025 déjà présente sur le Mac, avec `pull_policy: never`. Ne pas la supprimer. **À prévoir pour le VPS ou une autre machine :** une autre image compatible S3.
+- Le port 9000 du Mac est pris par `php-fpm`. On publie donc `127.0.0.1:9002:9000` : à gauche le port du Mac, à droite celui du conteneur. MinIO ne change rien de son côté.
+- Deux ports : l'API S3 (9002, pour Python) et la page web (9001, pour le navigateur).
+- Les fichiers sont dans le volume `bluesky_minio-data`, dans un format interne à MinIO : on y accède par l'API ou la page web, pas en ouvrant le volume.
+- `mem_limit: 512m` ; environ 92 Mo utilisés au démarrage.
+
+## 01/01/2027 — Airflow dans le compose : nos scripts tournent dans un conteneur
+
+- Un conteneur n'a ni le `.venv` ni les fichiers du Mac. Il a fallu lui donner les bibliothèques (`airflow/Dockerfile` : image officielle + `confluent-kafka`) et les scripts (`.:/opt/bluesky:ro`).
+- Dans un conteneur, `localhost` = ce conteneur. On joint les autres par leur nom de service et leur port **interne** : `kafka:29092`, `postgres:5432`, `minio:9000`. Les scripts lisent ces adresses dans des variables d'environnement, avec les adresses du Mac par défaut.
+- Les mots de passe sont lus dans `.env` à la **création** du conteneur. Modifier `.env` ensuite crée un décalage (`SignatureDoesNotMatch` avec MinIO) ; `docker compose up -d <service>` recrée le conteneur. MinIO exige 8 caractères minimum, et PostgreSQL garde le mot de passe de sa création.
+- Deux tâches en parallèle écrivaient dans le même `etat_connecteurs.json` : verrou de fichier (`fcntl.flock`) ajouté dans `base.py`.
+- `mem_limit: 3g` ; environ 1,1 Go utilisés au repos.

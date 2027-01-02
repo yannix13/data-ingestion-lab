@@ -13,6 +13,13 @@ export type Tick = {
   lignes?: number | null
   mesure_age?: number | null      // secondes depuis la dernière mesure Kafka réussie
   onglets?: number
+  // Le topic des connecteurs (absent si live.py n'a pas été relancé depuis le 30/12). null = topic absent
+  veille?: { partitions: { p: number; debut: number; fin: number }[]; ajoutes: number; sources?: Record<string, number>; dernier_ajout: { n: number; a: number; sources?: Record<string, number>; par_source?: Record<string, { n: number; a: number }> } | null } | null
+  dates?: Record<string, string>  // la date notée par chaque connecteur
+  // archiver.py : le lag de g_archive et son dernier commit (absent si live.py n'a pas été relancé). null = topic absent
+  archive?: { lag: Lag; dernier: { n: number; a: number } | null } | null
+  minio?: { fichiers: number; octets: number; derniers: { cle: string; octets: number; a: number }[] } | null   // null = MinIO injoignable
+  mentions?: number | null        // lignes de la table PostgreSQL (null = base injoignable)
 }
 
 // Couleurs partagées par tous les panneaux

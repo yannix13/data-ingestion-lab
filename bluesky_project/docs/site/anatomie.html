@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anatomie · Bluesky × Kafka</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="anatomie/anatomie.css">
+</head>
+<body>
+<nav class="nav">
+  <a class="brand" href="api-exploration.html"><span>Bluesky × Kafka</span></a>
+  <div class="dropdown" id="dd">
+    <button class="dd-btn" onclick="document.getElementById('dd').classList.toggle('open')">Pages ▾</button>
+    <div class="dd-menu">
+      <a href="architecture.html" style="--c:var(--green)"><i></i>Architecture animée</a>
+      <a href="cheminement.html" style="--c:var(--teal)"><i></i>Cheminement</a>
+      <a href="api-exploration.html" style="--c:var(--sky)"><i></i>M0 — API exploration</a>
+      <a href="m1-producer.html" style="--c:var(--violet)"><i></i>M1 — Faire entrer Bluesky dans Kafka</a>
+      <a href="dashboard-api.html" style="--c:var(--pink)"><i></i>A2 — Backend du dashboard (api.py)</a>
+      <a href="m2-stockage.html" style="--c:#6366f1"><i></i>M2 — Stocker sans perte ni doublon</a>
+      <a href="m3-lag.html" style="--c:var(--red)"><i></i>M3 — Le lag et plusieurs consumers</a>
+      <a href="live.html" style="--c:#14b8a6"><i></i>A3 — live.py, le backend de l'interface</a>
+      <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
+      <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+      <div class="dd-titre">Anatomie : l'app en machines</div>
+      <a href="anatomie.html#ensemble" style="--c:var(--green)"><i></i>Vue d'ensemble</a>
+      <a href="anatomie.html#producer" style="--c:var(--violet)"><i></i>producer.py</a>
+      <a href="anatomie.html#topic" style="--c:var(--sky)"><i></i>Topic, lag et rebalance</a>
+      <a href="anatomie.html#stockage" style="--c:var(--pink)"><i></i>consumer.py et SQLite</a>
+      <a href="anatomie.html#connecteurs" style="--c:var(--orange)"><i></i>Les connecteurs</a>
+      <a href="anatomie.html#live" style="--c:var(--teal)"><i></i>live.py</a>
+    </div>
+  </div>
+</nav>
+<main class="anat">
+  <div class="anat-tete">
+    <div><h1 id="titre">Anatomie</h1><p id="accroche"></p></div>
+    <div class="anat-choix">
+      <button class="anat-btn" id="prec" type="button" aria-label="Machine précédente">←</button>
+      <select id="choix" aria-label="Choisir une machine"></select>
+      <button class="anat-btn" id="suiv" type="button" aria-label="Machine suivante">→</button>
+    </div>
+  </div>
+  <section class="anat-carte">
+    <div class="anat-scene iso" data-theme="light" id="scene"></div>
+    <div class="anat-bas">
+      <p class="anat-info" id="info"></p>
+      <div class="anat-cmd" id="cmd"></div>
+      <dl class="anat-mesures" id="mesures"></dl>
+      <div><span class="anat-simu">Simulation</span> <span class="note" id="echelle"></span></div>
+    </div>
+  </section>
+  <div class="anat-texte">
+    <section><h2>Ce que représente chaque pièce</h2><table><tbody id="pieces"></tbody></table></section>
+    <section><h2>À essayer</h2><ul id="essais"></ul></section>
+  </div>
+  <p class="note">Dessin isométrique : bibliothèque <a href="https://github.com/wheresryan22/anatomy">Anatomy</a> (licence MIT).</p>
+</main>
+<script src="anatomie/kit.js"></script>
+<script src="anatomie/moteur.js"></script>
+<script src="anatomie/fig-ensemble.js"></script>
+<script src="anatomie/fig-producer.js"></script>
+<script src="anatomie/fig-topic.js"></script>
+<script src="anatomie/fig-stockage.js"></script>
+<script src="anatomie/fig-connecteurs.js"></script>
+<script src="anatomie/fig-live.js"></script>
+<script src="anatomie/app.js"></script>
+<script>
+  document.addEventListener("click", e => {
+    const dd = document.getElementById("dd");
+    if (!dd.contains(e.target) || e.target.closest(".dd-menu a")) dd.classList.remove("open");
+  });
+</script>
+</body>
+</html>

@@ -156,3 +156,7 @@ td.lag-zero{background:var(--p-vert)}
 .trajet .vers::after{content:"";display:block;width:56px;height:4px;background:var(--encre);border-radius:4px;margin:4px auto 0}
 
 .page{max-width:1120px}
+
+/* ---------- Menu : titre de la partie Anatomie ---------- */
+.dd-titre{padding:8px 12px 2px;margin-top:6px;border-top:2px solid var(--line);font:700 .8rem var(--titre);color:var(--muted)}
+.dd-menu{max-height:calc(100vh - 80px);overflow:auto}

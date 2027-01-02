@@ -33,10 +33,10 @@ est un **bonus**, à faire seulement quand le cours est à jour.
 | **0** | 15/11 | Prérequis VPS : swap 2 Go, MySQL hôte coupé | Swap, OOM killer, systemd | ✅ |
 | **1** | avant le 23/11 | Environnement du TP : Docker (WSL) + Kafka en KRaft | Image, conteneur, compose, volumes, ports | ⬜ ← **en cours** (dans WSL) |
 | **2** | séances 1-2 | Kafka : architecture puis producer/consumer Python | Partitions, clés, offsets, acks, commits, garanties, consumer groups, lag | 🟡 (partitions, clés, producer, consumer, garanties, groupes, lag ✅ ; reste : batch vs streaming / 3V à cocher, labo lag optionnel) |
-| **3** | séances 3-4 | Connecteurs : REST, base relationnelle, MinIO | `BaseConnector`, auth, pagination, backoff, watermark, CDC, stockage objet | ⬜ |
-| **4** | séance 5 | Orchestration Airflow | DAG, fan-out/fan-in, trigger rules, retries, idempotence, backfill | ⬜ |
-| **5** | séance 6 | Monitoring | Latence, volume, fraîcheur, lag, alertes, logs JSON | ⬜ |
-| **6** | séance 7 | Qualité upstream | Validation, normalisation, déduplication, DLQ, quarantaine, rejeu | ⬜ |
+| **3** | séances 3-4 | Connecteurs : REST, base relationnelle, MinIO | `BaseConnector`, auth, pagination, backoff, watermark, CDC, stockage objet | ✅ (OAuth2 et en-tête `Link` : théorie) |
+| **4** | séance 5 | Orchestration Airflow | DAG, fan-out/fan-in, trigger rules, retries, idempotence, backfill | ✅ (DAG `veille` à 8 h et 20 h, retries par tâche, Clear sans doublon ; branchement et backfill : théorie) |
+| **5** | séance 6 | Monitoring | Latence, volume, fraîcheur, lag, alertes, logs JSON | 🟡 (théorie vue ; pratique à faire) |
+| **6** | séance 7 | Qualité upstream | Validation, normalisation, déduplication, DLQ, quarantaine, rejeu | 🟡 (théorie vue ; **prochaine action** : `valider.py`) |
 | Bonus | après | TMDB en Docker, Celery, k3s, Spark/DuckDB… | voir la section Bonus | ⬜ |
 
 Principe : chaque étape n'ajoute **qu'une** nouvelle notion. Pour chaque notion du cours :
@@ -110,13 +110,14 @@ Sur le VPS — plus tard, si utile :
 ## Étape 3 — Connecteurs (séances 3-4)
 
 - [x] `BaseConnector` : `extract()`, `to_event()`, `run()` ; tests unitaires sur `extract()` et `to_event()`
-- [ ] Auth : API Key et OAuth2 client credentials, secrets en variables d'environnement
-- [ ] Pagination : offset, page, curseur, en-tête `Link` et leurs pièges
+- [x] Auth : API Key et OAuth2 client credentials, secrets en variables d'environnement (OAuth2 : théorie)
+- [x] Pagination : offset, page, curseur, en-tête `Link` et leurs pièges (`Link` : théorie)
 - [x] Rate limiting : 429, `Retry-After`, backoff exponentiel + jitter ; quels codes HTTP réessayer
 - [x] Extraction incrémentale : état persisté, watermark avancé **après** publication
-- [ ] SQLAlchemy par lots ; pièges du watermark (horodatages égaux, transactions longues, suppressions)
-- [ ] Polling vs CDC (Debezium, WAL)
-- [ ] MinIO / S3 avec boto3 ; organisation `source/table/date=YYYY-MM-DD/`
+- [x] SQLAlchemy par lots ; pièges du watermark (horodatages égaux, transactions longues, suppressions)
+- [x] Polling vs CDC (Debezium, WAL)
+- [x] MinIO / S3 avec boto3 ; organisation `source/table/date=YYYY-MM-DD/` → fait le 31/12 (`bluesky_project/consumers/archive/archiver.py`)
+- [x] Formats de fichiers : CSV, JSON Lines, Parquet → vu le 01/01 (mesuré sur 326 305 événements), avec bronze / silver / gold et table / vue
 
 **Labo :** watermark avancé avant le `flush()` + crash → données perdues.
 **Livrables :** connecteur REST (S3) ; deuxième connecteur base ou MinIO sur le même topic (S4).
@@ -126,10 +127,10 @@ Sur le VPS — plus tard, si utile :
 
 ## Étape 4 — Airflow (séance 5)
 
-- [ ] DAG TaskFlow (`@dag`, `@task`), `schedule`, `start_date`, `catchup`, `logical_date`
-- [ ] Fan-out / fan-in, `@task.branch`, trigger rules (`all_success` vs `none_failed_min_one_success`)
-- [ ] Retries, backoff exponentiel, `execution_timeout` ; erreurs transitoires vs déterministes
-- [ ] Idempotence : écraser une partition, UPSERT, ids déterministes ; Clear et backfill sans doublon
+- [x] DAG TaskFlow (`@dag`, `@task`), `schedule`, `start_date`, `catchup`, `logical_date` (`@task` et `logical_date` : théorie)
+- [x] Fan-out / fan-in, `@task.branch`, trigger rules (`all_success` vs `none_failed_min_one_success`) (branchement : théorie)
+- [x] Retries, backoff exponentiel, `execution_timeout` ; erreurs transitoires vs déterministes
+- [x] Idempotence : écraser une partition, UPSERT, ids déterministes ; Clear sans doublon prouvé le 02/01 (backfill : théorie)
 
 **Labo « Break It on Purpose » :** faux endpoint, valeur invalide, timeout.
 **Livrable :** DAG unifié (2 connecteurs en parallèle puis chargement), idempotence démontrée.

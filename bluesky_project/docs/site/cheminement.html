@@ -27,6 +27,13 @@
       <a href="live.html" style="--c:#14b8a6"><i></i>A3 — live.py, le backend de l'interface</a>
       <a href="organiser-topics.html" style="--c:var(--yellow)"><i></i>Organiser ses topics</a>
       <a href="notions.html" style="--c:var(--orange)"><i></i>Notions</a>
+      <div class="dd-titre">Anatomie : l'app en machines</div>
+      <a href="anatomie.html#ensemble" style="--c:var(--green)"><i></i>Vue d'ensemble</a>
+      <a href="anatomie.html#producer" style="--c:var(--violet)"><i></i>producer.py</a>
+      <a href="anatomie.html#topic" style="--c:var(--sky)"><i></i>Topic, lag et rebalance</a>
+      <a href="anatomie.html#stockage" style="--c:var(--pink)"><i></i>consumer.py et SQLite</a>
+      <a href="anatomie.html#connecteurs" style="--c:var(--orange)"><i></i>Les connecteurs</a>
+      <a href="anatomie.html#live" style="--c:var(--teal)"><i></i>live.py</a>
     </div>
   </div>
 </nav>
@@ -200,11 +207,89 @@ python bluesky_project/consumers/stockage/consumer.py   # × 3 terminaux = 3 mem
     </div>
     <div class="lien"></div>
 
+    <!-- ========== ÉTAPE 13 ========== -->
+    <div class="etape fait" style="--c:#14b8a6">
+      <div class="etape-emoji">🖥️</div>
+      <div class="etape-tete"><span class="etape-num">13</span><b>L'interface React et l'onglet Architecture (A3)</b>
+        <span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">→ 31/12</span></div>
+      <p class="pourquoi"><code>live.py</code> agrège : un message par seconde au navigateur au lieu de ~450. Un 2ᵉ thread mesure le pipeline toutes les 2 s (broker, lag, lignes SQLite et PostgreSQL).</p>
+      <pre class="json language-bash">uvicorn live:app --app-dir bluesky_project/consumers/dashboard --host 127.0.0.1 --port 8001 --timeout-graceful-shutdown 2
+cd bluesky_project/consumers/dashboard/ui &amp;&amp; npm run dev     # → http://127.0.0.1:5173/</pre>
+      <a class="btn-detail" href="live.html">la page live.py →</a>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 14 ========== -->
+    <div class="etape fait" style="--c:var(--sky)">
+      <div class="etape-emoji">🔎</div>
+      <div class="etape-tete"><span class="etape-num">14</span><b>Un connecteur REST : <code>bluesky.py</code> (séance 3)</b>
+        <span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">26/12 → 30/12</span></div>
+      <p class="pourquoi">Il demande à l'API les posts qui contiennent un mot, page par page, les envoie dans <code>bluesky.veille.v1</code>, note la date, puis s'arrête (pull, batch).<br>
+        Le code commun est dans <code>BaseConnector</code> : date, envoi, vérification que tout est livré. 11 tests unitaires.</p>
+      <pre class="json language-bash">python bluesky_project/connecteurs/bluesky.py kafka 2026-12-27T00:00:00Z   # 1er lancement
+python bluesky_project/connecteurs/bluesky.py kafka                        # ensuite : depuis la date notée</pre>
+      <a class="btn-detail" href="notions.html">Notions, §8 →</a>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 15 ========== -->
+    <div class="etape fait" style="--c:var(--teal)">
+      <div class="etape-emoji">🐘</div>
+      <div class="etape-tete"><span class="etape-num">15</span><b>Un connecteur base de données : <code>postgres.py</code> (séance 4)</b>
+        <span class="tag t-yaml">YAML</span><span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">31/12</span></div>
+      <p class="pourquoi">Même <code>BaseConnector</code>, même enveloppe, même topic : seul le <code>SELECT</code> change. Vérifié : une ligne ajoutée part seule ; un <code>DELETE</code> ne donne aucun message ; un soft delete donne <code>mention.supprimee</code>.<br>
+        Marge de 5 min ajoutée ensuite, pour les transactions lentes.</p>
+      <pre class="json language-bash">cd bluesky_project &amp;&amp; docker compose up -d postgres &amp;&amp; cd ..
+python bluesky_project/connecteurs/postgres.py 2026-01-01T00:00:00Z   # 1er lancement
+python bluesky_project/connecteurs/postgres.py                        # ensuite : depuis la date notée</pre>
+      <a class="btn-detail" href="notions.html">Notions, §8e : les trois pièges →</a>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 16 ========== -->
+    <div class="etape fait" style="--c:var(--teal)">
+      <div class="etape-emoji">🗄️</div>
+      <div class="etape-tete"><span class="etape-num">16</span><b>Archiver dans MinIO : <code>archiver.py</code> (séance 4)</b>
+        <span class="tag t-yaml">YAML</span><span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">31/12</span></div>
+      <p class="pourquoi">Kafka efface les messages de <code>bluesky.veille.v1</code> au bout de 7 jours. <code>archiver.py</code> (groupe <code>g_archive</code>) les copie dans un fichier JSON Lines, puis commite.<br>
+        Premier lancement : 688 messages, 651 <code>event_id</code> différents, lag 0. Crash simulé entre le dépôt et le commit : des doublons, aucune perte.</p>
+      <pre class="json language-bash">cd bluesky_project &amp;&amp; docker compose up -d minio &amp;&amp; cd ..
+python bluesky_project/consumers/archive/archiver.py                       # archiver les nouveaux messages
+python bluesky_project/consumers/archive/archiver.py --relire 2026-12-31   # relire un jour</pre>
+      <a class="btn-detail" href="notions.html">Notions, §9 →</a>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 17 ========== -->
+    <div class="etape fait" style="--c:var(--green)">
+      <div class="etape-emoji">🧹</div>
+      <div class="etape-tete"><span class="etape-num">17</span><b>Nettoyer : <code>silver.py</code> et l'onglet Veille</b>
+        <span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">01/01</span></div>
+      <p class="pourquoi"><code>raw</code> garde tout, doublons compris. <code>silver.py</code> en tire un seul fichier Parquet, avec une ligne par post ou mention. L'onglet Veille du dashboard lit ce fichier.<br>
+        Premier lancement : 843 messages bruts → 772 lignes.</p>
+      <pre class="json language-bash">python bluesky_project/transformation/silver.py</pre>
+      <a class="btn-detail" href="notions.html">Notions, §9 →</a>
+    </div>
+    <div class="lien"></div>
+
+    <!-- ========== ÉTAPE 18 ========== -->
+    <div class="etape fait" style="--c:var(--sky)">
+      <div class="etape-emoji">🗓️</div>
+      <div class="etape-tete"><span class="etape-num">18</span><b>Tout lancer automatiquement : Airflow (séance 5)</b>
+        <span class="tag t-yaml">YAML</span><span class="tag t-py">Python</span><span class="tag t-term">Terminal</span><span class="badge fait">✔ fait</span><span class="date">01/01 → 02/01</span></div>
+      <p class="pourquoi">Le DAG <code>veille</code> lance les quatre scripts dans le bon ordre, à 8 h et 20 h : <code>[bluesky, postgres] &gt;&gt; archiver &gt;&gt; silver</code>.<br>
+        Panne volontaire (PostgreSQL coupé) : <code>postgres</code> réessaie puis échoue, <code>archiver</code> ne part pas. Après un Clear, tout repasse au vert.<br>
+        Clear d'un lancement réussi : <b>0 doublon</b> dans <code>silver</code>.</p>
+      <pre class="json language-bash">cd bluesky_project &amp;&amp; docker compose up -d   # puis http://127.0.0.1:8082, utilisateur veille</pre>
+      <a class="btn-detail" href="notions.html">Notions, §10 →</a>
+    </div>
+    <div class="lien"></div>
+
     <!-- ========== LA SUITE ========== -->
     <div class="etape afaire suite" style="--c:#64748b">
       <div class="etape-emoji">🗺️</div>
       <div class="etape-tete"><span class="etape-num">…</span><b>La suite</b><span class="badge afaire">○ à faire</span></div>
-      <p class="pourquoi">M4 routage, stats, alertes · M5 performance · M6 robustesse (DLQ, versioning) · M7 reprise après crash (cursor) · M8 bonus · A3 l'app en React.</p>
+      <p class="pourquoi"><b>Cours :</b> <code>valider.py</code>, DLQ et quarantaine (séance 7), puis métriques, alerte et logs JSON (séance 6).<br><b>Projet, en bonus :</b> M4 routage, stats, alertes · M5 performance · M6 robustesse (DLQ, versioning) · M7 reprise après crash (cursor) · M8 bonus.</p>
     </div>
 
   </div>

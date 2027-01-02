@@ -22,15 +22,24 @@ from collections import Counter, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import boto3
+import psycopg2
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 from confluent_kafka import Consumer, TopicPartition, ConsumerGroupTopicPartitions
 from confluent_kafka.admin import AdminClient, OffsetSpec
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 
 TOPIC = "bluesky.jetstream.v1"
+TOPIC_VEILLE = "bluesky.veille.v1"      # le topic des deux connecteurs (connecteurs/bluesky.py et postgres.py)
 GROUPE_SURVEILLE = "g_stockage"         # le groupe dont on affiche le lag (Salle des machines)
+GROUPE_ARCHIVE = "g_archive"            # le groupe de consumers/archive/archiver.py, sur TOPIC_VEILLE
+BUCKET = "raw"                          # le bucket MinIO rempli par archiver.py
 GROUPE = "dashboard-live"               # le groupe de CE script
 BOOTSTRAP = "localhost:9092"
 BASE = Path(__file__).resolve().parents[2] / "data" / "bluesky.db"   # la base écrite par consumers/stockage/consumer.py
+ETAT_CONNECTEURS = BASE.parent / "etat_connecteurs.json"             # la date notée par chaque connecteur (connecteurs/base.py)
+FICHIER_ENV = BASE.parents[1] / ".env"                                # POSTGRES_PASSWORD et MINIO_PASSWORD
 
 onglets: set[WebSocket] = set()
 arret = threading.Event()
@@ -69,6 +78,11 @@ class Stats:
         self.debits: dict = {"ecriture": None, "lecture": None}   # messages/s écrits dans le topic / commités par g_stockage
         self.lignes: int | None = None            # lignes dans SQLite (None = pas de base, ou illisible)
         self.mesure_a: float | None = None        # heure de la dernière mesure Kafka RÉUSSIE
+        self.veille: dict | None = None           # le topic des connecteurs (None = topic absent)
+        self.mentions: int | None = None          # lignes dans la table mentions (None = PostgreSQL injoignable)
+        self.archive: dict | None = None          # le lag de g_archive et son dernier passage (None = topic absent)
+        self.minio: dict | None = None            # les fichiers du bucket raw (None = MinIO injoignable)
+        self.dates: dict = {}                     # la date notée par chaque connecteur
 
     def fixer_partitions(self, nb: int) -> None:
         """Appelée au démarrage du thread Kafka, une fois le nombre de partitions demandé au broker."""
@@ -109,6 +123,11 @@ class Stats:
                 "broker": self.broker,
                 "debits": self.debits,
                 "lignes": self.lignes,
+                "veille": self.veille,
+                "dates": self.dates,
+                "mentions": self.mentions,
+                "archive": self.archive,
+                "minio": self.minio,
                 # L'âge de la mesure : si Kafka tombe, les valeurs ci-dessus restent figées, mais l'âge augmente.
                 "mesure_age": round(time.time() - self.mesure_a, 1) if self.mesure_a else None,
                 "onglets": len(onglets),
@@ -122,9 +141,9 @@ class Stats:
 stats = Stats()
 
 
-def compter_partitions(admin: AdminClient) -> int:
+def compter_partitions(admin: AdminClient, topic: str = TOPIC) -> int:
     """Le nombre de partitions du topic, lu dans les métadonnées du broker (rien d'écrit en dur)."""
-    return len(admin.list_topics(TOPIC, timeout=5).topics[TOPIC].partitions)
+    return len(admin.list_topics(topic, timeout=5).topics[topic].partitions)
 
 
 def mesurer_broker(admin: AdminClient) -> list:
@@ -147,15 +166,53 @@ def compter_lignes() -> int | None:
         return None
 
 
-def mesurer_lag(admin: AdminClient) -> dict:
-    """Le lag de GROUPE_SURVEILLE, calculé comme `kafka-consumer-groups --describe` :
+def compter_mentions() -> int | None:
+    """Le nombre de lignes de la table mentions (PostgreSQL), ou None si la base ne répond pas."""
+    try:
+        env = dict(l.strip().split("=", 1) for l in FICHIER_ENV.read_text().splitlines() if "=" in l)
+        base = psycopg2.connect(host="127.0.0.1", dbname="veille", user="veille",
+                                password=env["POSTGRES_PASSWORD"], connect_timeout=2)
+        try:
+            with base.cursor() as curseur:
+                curseur.execute("SELECT COUNT(*) FROM mentions")
+                return curseur.fetchone()[0]
+        finally:
+            base.close()
+    except (OSError, KeyError, psycopg2.Error):           # pas de .env, pas de mot de passe, base arrêtée
+        return None
+
+
+def connecter_minio():
+    env = dict(l.strip().split("=", 1) for l in FICHIER_ENV.read_text().splitlines() if "=" in l)
+    return boto3.client("s3", endpoint_url="http://127.0.0.1:9002", region_name="us-east-1",
+                        aws_access_key_id="veille", aws_secret_access_key=env["MINIO_PASSWORD"],
+                        config=Config(connect_timeout=1, read_timeout=2, retries={"total_max_attempts": 1}))
+
+
+def mesurer_minio() -> dict | None:
+    """Les fichiers du bucket raw : combien, quelle taille, et les 8 plus récents. None si MinIO ne répond pas."""
+    try:
+        fichiers = [o for page in connecter_minio().get_paginator("list_objects_v2").paginate(Bucket=BUCKET) for o in page.get("Contents", [])]
+    except ClientError as e:                              # MinIO répond, mais par une erreur
+        if e.response["Error"]["Code"] != "NoSuchBucket":
+            return None
+        fichiers = []                                     # le bucket est créé au premier lancement d'archiver.py
+    except (OSError, KeyError, BotoCoreError):            # pas de .env, pas de mot de passe, MinIO arrêté
+        return None
+    fichiers.sort(key=lambda o: o["LastModified"], reverse=True)
+    return {"fichiers": len(fichiers), "octets": sum(o["Size"] for o in fichiers),
+            "derniers": [{"cle": o["Key"], "octets": o["Size"], "a": o["LastModified"].timestamp()} for o in fichiers[:8]]}
+
+
+def mesurer_lag(admin: AdminClient, topic: str = TOPIC, groupe: str = GROUPE_SURVEILLE) -> dict:
+    """Le lag d'un groupe sur un topic, calculé comme `kafka-consumer-groups --describe` :
     LAG = fin de la partition (high watermark) − dernier offset commité par le groupe."""
-    tps = [TopicPartition(TOPIC, p) for p in range(compter_partitions(admin))]
+    tps = [TopicPartition(topic, p) for p in range(compter_partitions(admin, topic))]
 
     # 1. Les commits du groupe surveillé (lus dans __consumer_offsets)
-    reponse = admin.list_consumer_group_offsets([ConsumerGroupTopicPartitions(GROUPE_SURVEILLE, tps)])
+    reponse = admin.list_consumer_group_offsets([ConsumerGroupTopicPartitions(groupe, tps)])
     commits = {}
-    for tp in reponse[GROUPE_SURVEILLE].result(timeout=3).topic_partitions:
+    for tp in reponse[groupe].result(timeout=3).topic_partitions:
         commits[tp.partition] = tp.offset                 # -1001 = aucun commit sur cette partition
 
     # 2. Le début (low watermark) et la fin (high watermark) de chaque partition
@@ -167,7 +224,7 @@ def mesurer_lag(admin: AdminClient) -> dict:
     # 3. L'état du groupe, son nombre de membres, et qui lit quelles partitions
     etat, membres, consumers = "INCONNU", 0, []
     try:
-        d = admin.describe_consumer_groups([GROUPE_SURVEILLE])[GROUPE_SURVEILLE].result(timeout=3)
+        d = admin.describe_consumer_groups([groupe])[groupe].result(timeout=3)
         etat, membres = d.state.name, len(d.members)      # STABLE, EMPTY, PREPARING_REBALANCING…
         for m in d.members:
             lues = m.assignment.topic_partitions if m.assignment else []
@@ -188,8 +245,53 @@ def mesurer_lag(admin: AdminClient) -> dict:
     # 5. Le total : la somme des lags connus, ou None si on n'en connaît aucun
     lags_connus = [x["lag"] for x in parts if x["lag"] is not None]
     total = sum(lags_connus) if lags_connus else None
-    return {"groupe": GROUPE_SURVEILLE, "etat": etat, "membres": membres, "partitions": parts, "total": total,
+    return {"groupe": groupe, "etat": etat, "membres": membres, "partitions": parts, "total": total,
             "consumers": consumers}
+
+
+def mesurer_veille(admin: AdminClient) -> list | None:
+    """Début et fin de chaque partition du topic de veille, ou None s'il n'existe pas.
+    On demande la liste de TOUS les topics : demander un topic absent par son nom pourrait le créer."""
+    topic = admin.list_topics(timeout=3).topics.get(TOPIC_VEILLE)
+    if topic is None:
+        return None
+    tps = [TopicPartition(TOPIC_VEILLE, p) for p in sorted(topic.partitions)]
+    debuts = admin.list_offsets({tp: OffsetSpec.earliest() for tp in tps}, request_timeout=3)
+    fins = admin.list_offsets({tp: OffsetSpec.latest() for tp in tps}, request_timeout=3)
+    debuts = {tp.partition: f.result().offset for tp, f in debuts.items()}
+    fins = {tp.partition: f.result().offset for tp, f in fins.items()}
+    return [{"p": tp.partition, "debut": debuts[tp.partition], "fin": fins[tp.partition]} for tp in tps]
+
+
+def compter_sources(avant: dict, partitions: list) -> dict:
+    """Qui a écrit les nouveaux messages ? On les relit et on compte leur champ « source » : {"postgres-mentions": 1}.
+    assign() : on choisit nous-mêmes partitions et offsets, donc ni groupe à rejoindre, ni commit, ni rebalance."""
+    fins = {x["p"]: x["fin"] for x in partitions}
+    debuts = {p: avant.get(p, 0) for p, fin in fins.items() if fin > avant.get(p, 0)}
+    reste = sum(fins[p] - debut for p, debut in debuts.items())
+    sources: Counter = Counter()
+    consumer = Consumer({"bootstrap.servers": BOOTSTRAP, "group.id": f"{GROUPE}-sources", "enable.auto.commit": False,
+                         "auto.offset.reset": "earliest", "broker.address.family": "v4"})
+    try:
+        consumer.assign([TopicPartition(TOPIC_VEILLE, p, debut) for p, debut in debuts.items()])
+        limite = time.time() + 3
+        while reste > 0 and time.time() < limite:
+            for msg in consumer.consume(500, timeout=0.5):
+                if msg.error() or msg.offset() >= fins[msg.partition()]:   # arrivé après la mesure : compté la prochaine fois
+                    continue
+                sources[json.loads(msg.value()).get("source", "?")] += 1
+                reste -= 1
+    finally:
+        consumer.close()
+    return dict(sources)
+
+
+def lire_dates() -> dict:
+    """Les dates notées par les connecteurs : {"bluesky-recherche:kafka": "2026-12-27T20:02:02.350Z"}."""
+    try:
+        return json.loads(ETAT_CONNECTEURS.read_text())
+    except (OSError, json.JSONDecodeError):               # pas encore de fichier, ou en cours d'écriture
+        return {}
 
 
 # ---------------------------------------------------------------- thread surveillance
@@ -198,11 +300,16 @@ def surveiller() -> None:
     Si Kafka ne répond pas, on ne range rien : les anciennes valeurs restent, et « mesure_age » augmente."""
     admin = AdminClient({"bootstrap.servers": BOOTSTRAP})
     avant = None                                          # (heure, total écrit, total commité) de la mesure précédente
+    veille_avant = None                                   # la fin de chaque partition du topic de veille à la mesure précédente
+    dernier_ajout = None                                  # {"n": 38, "a": heure, "sources": {…}} : le dernier passage d'un connecteur
+    archive_avant = None                                  # total commité par g_archive à la mesure précédente
+    dernier_archivage = None                              # {"n": 688, "a": heure} : le dernier commit d'archiver.py
     joignable = True
     while not arret.is_set():
-        lignes = compter_lignes()                         # à part : SQLite se lit même si Kafka est arrêté
+        lignes, dates, mentions = compter_lignes(), lire_dates(), compter_mentions()   # à part : lisibles même si Kafka est arrêté
+        minio = mesurer_minio()
         with stats.verrou:
-            stats.lignes = lignes
+            stats.lignes, stats.dates, stats.mentions, stats.minio = lignes, dates, mentions, minio
         try:
             broker = mesurer_broker(admin)
             lag = mesurer_lag(admin)
@@ -215,8 +322,28 @@ def surveiller() -> None:
                 debits = {"ecriture": max(0, round((maintenant[1] - avant[1]) / duree)),
                           "lecture": max(0, round((maintenant[2] - avant[2]) / duree))}
             avant = maintenant
+            # Le topic de veille : le connecteur écrit en une fois puis s'arrête, on garde donc son dernier ajout
+            partitions = mesurer_veille(admin)
+            veille = archive = None
+            if partitions is not None:
+                # archiver.py : ses commits ont-ils avancé ? (jamais commité = il part du début de la partition)
+                lag_archive = mesurer_lag(admin, TOPIC_VEILLE, GROUPE_ARCHIVE)
+                commite = sum(x["debut"] if x["commit"] is None else x["commit"] for x in lag_archive["partitions"])
+                if archive_avant is not None and commite > archive_avant:
+                    dernier_archivage = {"n": commite - archive_avant, "a": time.time()}
+                archive_avant = commite
+                archive = {"lag": lag_archive, "dernier": dernier_archivage}
+                ajoutes, sources = 0, {}
+                if veille_avant is not None:
+                    ajoutes = sum(x["fin"] for x in partitions) - sum(veille_avant.values())
+                if ajoutes > 0:
+                    sources = compter_sources(veille_avant, partitions)
+                    dernier_ajout = {"n": ajoutes, "a": time.time(), "sources": sources, "par_source": {**(dernier_ajout or {}).get("par_source", {}), **{s: {"n": n, "a": time.time()} for s, n in sources.items()}}}
+                veille_avant = {x["p"]: x["fin"] for x in partitions}
+                veille = {"partitions": partitions, "ajoutes": max(0, ajoutes), "sources": sources, "dernier_ajout": dernier_ajout}
             with stats.verrou:
                 stats.broker, stats.lag, stats.debits, stats.mesure_a = broker, lag, debits, time.time()
+                stats.veille, stats.archive = veille, archive
             if not joignable:
                 print("[surveillance] Kafka répond de nouveau")
             joignable = True
@@ -298,6 +425,26 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 
 
+@app.get("/api/fichier")
+def apercu(cle: str) -> dict:
+    """Un fichier de MinIO en version lisible : ses 100 messages les plus récents, réduits à quelques champs.
+    « def » et pas « async def » : FastAPI l'exécute dans un thread, la lecture ne bloque pas les ticks."""
+    try:
+        contenu = connecter_minio().get_object(Bucket=BUCKET, Key=cle)["Body"].read()
+    except ClientError as e:
+        raise HTTPException(404 if e.response["Error"]["Code"] in ("NoSuchKey", "NoSuchBucket") else 502, "fichier illisible")
+    except (OSError, KeyError, BotoCoreError):
+        raise HTTPException(502, "MinIO ne répond pas")
+    messages = []
+    for ligne in contenu.splitlines():
+        m = json.loads(ligne)
+        payload = m["payload"]                            # postgres.py : payload.texte ; bluesky.py : payload.post.record.text
+        texte = payload.get("texte") or payload.get("post", {}).get("record", {}).get("text") or ""
+        messages.append({"date": m["event_time"], "source": m["source"], "type": m["event_type"], "mot": payload.get("mot"), "texte": texte[:300]})
+    messages.sort(key=lambda m: m["date"], reverse=True)
+    return {"total": len(messages), "messages": messages[:100]}
+
+
 @app.websocket("/ws")
 async def connexion(ws: WebSocket) -> None:
     await ws.accept()
@@ -311,3 +458,19 @@ async def connexion(ws: WebSocket) -> None:
     finally:
         onglets.discard(ws)
         print(f"[ws] onglet fermé ({len(onglets)})")
+
+
+@app.get("/api/veille")
+def veille_propre() -> dict:
+    """Les lignes de la couche silver, pour l'onglet Veille. Les mentions supprimées ne sont pas affichées."""
+    import io                                             # ici : seul cet onglet en a besoin
+    import pyarrow.parquet as pq
+    try:
+        objet = connecter_minio().get_object(Bucket="silver", Key="veille/messages.parquet")
+        table = pq.read_table(io.BytesIO(objet["Body"].read()))
+    except ClientError as e:
+        raise HTTPException(404 if e.response["Error"]["Code"] in ("NoSuchKey", "NoSuchBucket") else 502, "couche silver illisible")
+    except (OSError, KeyError, BotoCoreError):
+        raise HTTPException(502, "MinIO ne répond pas")
+    lignes = [ligne for ligne in table.to_pylist() if not ligne["supprime"]]
+    return {"maj": objet["LastModified"], "lignes": lignes[::-1]}      # les plus récentes d'abord

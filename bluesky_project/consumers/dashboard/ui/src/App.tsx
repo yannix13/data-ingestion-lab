@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useLive } from './useLive'
 import { useJournal } from './etatPipeline'
 import { Architecture } from './panneaux/Architecture'
@@ -7,6 +7,9 @@ import { Types } from './panneaux/Types'
 import { Partitions } from './panneaux/Partitions'
 import { SalleMachines } from './panneaux/SalleMachines'
 import { Flux } from './panneaux/Flux'
+import { Veille } from './panneaux/Veille'
+
+const Vue3D = lazy(() => import('./trois/Vue3D'))   // Three.js est lourd : chargé seulement à l'ouverture de l'onglet
 
 function duree(s: number) {
   const m = Math.floor(s / 60)
@@ -16,7 +19,7 @@ function duree(s: number) {
 export default function App() {
   const live = useLive()
   const journal = useJournal(live)          // ici et pas dans l'onglet : il continue quand on regarde le dashboard
-  const [vue, setVue] = useState(location.hash === '#architecture' ? 'architecture' : 'dashboard')
+  const [vue, setVue] = useState(location.hash.startsWith('#3d') ? '3d' : ['#architecture', '#veille'].includes(location.hash) ? location.hash.slice(1) : 'dashboard')
   useEffect(() => { history.replaceState(null, '', '#' + vue) }, [vue])
   return (
     <div className="min-h-screen">
@@ -28,10 +31,11 @@ export default function App() {
           </div>
           <span className="text-xs font-mono bg-slate-100 text-slate-600 rounded-md px-2 py-1">bluesky.jetstream.v1 · 6 partitions</span>
           <nav className="flex gap-1 bg-slate-100 rounded-xl p-1 text-sm font-semibold">
-            {[['dashboard', 'Dashboard'], ['architecture', 'Architecture']].map(([id, nom]) => (
+            {[['dashboard', 'Dashboard'], ['architecture', 'Architecture'], ['veille', 'Veille'], ['3d', 'Vue 3D']].map(([id, nom]) => (
               <button key={id} onClick={() => setVue(id)} aria-pressed={vue === id}
                 className={`px-3 py-1 rounded-lg cursor-pointer ${vue === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{nom}</button>
             ))}
+            <a href="/doc/anatomie.html" target="_blank" className="px-3 py-1 rounded-lg text-slate-500 hover:text-slate-800">Anatomie ↗</a>
           </nav>
           <div className="ml-auto flex items-center gap-4 text-sm">
             {live.tick && <span className="text-slate-500">actif depuis {duree(live.tick.uptime)}</span>}
@@ -43,7 +47,9 @@ export default function App() {
         </div>
       </header>
 
+      {vue === '3d' && <Suspense fallback={<p className="p-10 text-center text-slate-600">Chargement de la 3D…</p>}><Vue3D live={live} /></Suspense>}
       {vue === 'architecture' && <main className="max-w-[1400px] mx-auto p-6"><Architecture live={live} journal={journal} /></main>}
+      {vue === 'veille' && <main className="max-w-[1400px] mx-auto p-6"><Veille fichiers={live.tick?.minio?.fichiers} /></main>}
       {vue === 'dashboard' && <main className="max-w-[1400px] mx-auto p-6 grid gap-5 grid-cols-1 xl:grid-cols-3">
         <div className="xl:col-span-2 grid gap-5">
           <Pouls live={live} />
